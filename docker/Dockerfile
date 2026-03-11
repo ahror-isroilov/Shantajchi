@@ -21,9 +21,6 @@ WORKDIR /app
 ENV JAVA_TOOL_OPTIONS="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=0.0.0.0:5005"
 ENV JAVA_OPTS="-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/dumps/java_heapdump.hprof"
 
-RUN mkdir -p /app/dumps
-RUN mkdir -p /app/uploads
-
 COPY --from=builder /app/build/libs/*.jar app.jar
 COPY docker/entrypoint.sh .
 RUN chmod +x entrypoint.sh
