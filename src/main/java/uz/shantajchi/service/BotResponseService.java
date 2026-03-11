@@ -4,6 +4,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.genai.types.Content;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Message;
@@ -14,7 +15,6 @@ import java.util.List;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class BotResponseService {
 
     private final GeminiService              geminiService;
@@ -22,6 +22,20 @@ public class BotResponseService {
     private final ConversationHistoryService historyService;
     private final MediaSenderService         mediaSenderService;
     private final AbsSender                  telegramSender;
+
+    public BotResponseService(
+            GeminiService geminiService,
+            ThreadResolver threadResolver,
+            ConversationHistoryService historyService,
+            MediaSenderService mediaSenderService,
+            @Lazy AbsSender telegramSender
+    ) {
+        this.geminiService      = geminiService;
+        this.threadResolver     = threadResolver;
+        this.historyService     = historyService;
+        this.mediaSenderService = mediaSenderService;
+        this.telegramSender     = telegramSender;
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // DIRECT REPLY PATH

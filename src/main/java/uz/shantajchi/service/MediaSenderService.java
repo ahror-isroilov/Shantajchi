@@ -2,6 +2,7 @@ package uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
@@ -18,10 +19,13 @@ import java.util.regex.Pattern;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class MediaSenderService {
 
     private final AbsSender telegramSender;
+
+    public MediaSenderService(@Lazy AbsSender telegramSender) {
+        this.telegramSender = telegramSender;
+    }
 
     // Regex matches any [ST:TAG] or [GIF:TAG] token anywhere in the text
     private static final Pattern MEDIA_TAG_PATTERN =
