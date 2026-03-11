@@ -33,7 +33,10 @@ public class TelegramUpdateListener {
     private String BOT_USERNAME;
 
     public void onUpdate(Update update) {
-        if (!update.hasMessage() || !update.getMessage().hasText()) return;
+        if (!update.hasMessage() || !update.getMessage().hasText()) {
+            log.warn("There is nothing to process!");
+            return;
+        }
 
         Message msg = update.getMessage();
         long chatId = msg.getChatId();
@@ -47,12 +50,19 @@ public class TelegramUpdateListener {
 
         contextBuffer.push(chatId, sender, text);
 
-        // ── Direct mention (@bot) → existing mention handler ─────────────────
-        if (isDirectMention(msg, text)) return;
+        // ── 1. Direct @mention → treat as a direct reply (context-aware) ─────
+        // The bot was explicitly called out — always respond with full context.
+        if (isDirectMention(msg, text)) {
+            log.debug("[Listener] Direct mention from {}", sender);
+            botResponseService.handleDirectReply(msg);
+            return;
+        }
 
-        // ── Reply to bot or continuation of a bot thread → context path ───────
+        // ── 2. Reply to bot or continuation of an existing bot thread ─────────
+        // User replied to the bot's message, or replied within a thread the bot started.
         if (isReplyToBot(msg) || isPartOfBotThread(chatId, msg)) {
-            botResponseService.handleDirectReply(msg);  // ← wires in the method
+            log.debug("[Listener] Reply/thread continuation from {}", sender);
+            botResponseService.handleDirectReply(msg);
             return;
         }
 
@@ -80,13 +90,10 @@ public class TelegramUpdateListener {
         if (text.contains(BOT_USERNAME)) return true;
 
         // Reply to the bot's own message
-        if (msg.isReply()
+        return msg.isReply()
                 && msg.getReplyToMessage() != null
                 && msg.getReplyToMessage().getFrom() != null
-                && msg.getReplyToMessage().getFrom().getIsBot()) {
-            return true;
-        }
-        return false;
+                && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
     private String resolveSenderName(Message msg) {

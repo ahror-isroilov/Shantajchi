@@ -1,6 +1,7 @@
 package uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -12,6 +13,7 @@ import java.util.List;
  * Maintains a per-chat sliding window of recent messages in Redis.
  * Used to provide context to the LLM when the bot decides to speak.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ChatContextBuffer {
@@ -40,6 +42,8 @@ public class ChatContextBuffer {
         redis.opsForList().rightPush(key, entry);
         redis.opsForList().trim(key, -MAX_BUFFER_SIZE, -1);   // keep only last N
         redis.expire(key, Duration.ofDays(BUFFER_TTL_DAYS));
+
+        log.info("Message pushed to redis cache. Sender: {}", sender);
     }
 
     /**
