@@ -92,7 +92,7 @@ public class BotResponseService {
 
     // ─────────────────────────────────────────────────────────────────────────
 
-    private Message sendText(long chatId, String text, Integer replyToMessageId) {
+    public Message sendText(long chatId, String text, Integer replyToMessageId) {
         try {
             SendMessage.SendMessageBuilder builder = SendMessage.builder()
                     .chatId(String.valueOf(chatId))

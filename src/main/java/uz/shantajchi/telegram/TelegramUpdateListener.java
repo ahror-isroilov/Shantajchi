@@ -32,6 +32,9 @@ public class TelegramUpdateListener {
     @Value("${bot.telegram.username}")
     private String BOT_USERNAME;
 
+    @Value("${bot.target-chat-id}")
+    private String GROUP_ID;
+
     public void onUpdate(Update update) {
         if (!update.hasMessage() || !update.getMessage().hasText()) {
             log.warn("There is nothing to process!");
@@ -40,6 +43,17 @@ public class TelegramUpdateListener {
 
         Message msg = update.getMessage();
         long chatId = msg.getChatId();
+
+        if (!String.valueOf(chatId).equals(GROUP_ID)) {
+            log.info("Ignored message from unauthorized chat: {}", chatId);
+
+            // Send the dismissive "I'm not looking for you" message
+            botResponseService.sendText(chatId, "San bilan gaplashkim kelmayapti. Pshnx.", null);
+
+            // Stop processing so it doesn't hit the AI or save to history
+            return;
+        }
+
         String text = msg.getText();
         String sender = resolveSenderName(msg);
 
