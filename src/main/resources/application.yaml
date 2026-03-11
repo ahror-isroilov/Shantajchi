@@ -1,3 +1,24 @@
 spring:
-  application:
-    name: Shantajchi
+  data:
+    redis:
+      host: redis
+      port: 6379
+      # password: password
+
+bot:
+  system-prompt-file: /app/system-prompt.txt
+  target-chat-id: ${BOT_GROUP_ID:id}
+  telegram:
+    token: ${BOT_TOKEN:token}
+    username: ${BOT_USERNAME:username}
+
+  gemini:
+    api-key: ${GEMINI_API_KEY:key}
+    model-id: ${GEMINI_MODEL:gemini-3.0-flash}
+
+  scheduler:
+    silence-check-ms: 300000
+
+logging:
+  level:
+    com.yourbot: DEBUG

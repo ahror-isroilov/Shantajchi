@@ -5,7 +5,7 @@ ENV JAVA_TOOL_OPTIONS="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,add
 
 WORKDIR /app
 
-ENV JAVA_OPTS="-Xms4g -Xmx8g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/dumps/java_heapdump.hprof"
+ENV JAVA_OPTS="-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/dumps/java_heapdump.hprof"
 RUN mkdir -p /app/dumps
 
 ARG JAR_FILE=build/libs/TestMakerNew-0.0.1-SNAPSHOT.jar

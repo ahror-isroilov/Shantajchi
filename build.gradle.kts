@@ -29,6 +29,9 @@ extra["springAiVersion"] = "1.1.2"
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.telegram:telegrambots-spring-boot-starter:6.8.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("com.google.guava:guava:33.2.1-jre")
     implementation("org.springframework.ai:spring-ai-starter-model-google-genai")
     implementation("org.springframework.session:spring-session-data-redis")
     compileOnly("org.projectlombok:lombok")

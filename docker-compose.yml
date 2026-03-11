@@ -1,8 +1,8 @@
 services:
   redis:
     image: redis:alpine
-    container_name: redis-tgbot
-    command: ["redis-server", "/etc/redis/redis.conf"]
+    container_name: redis-shantajchi
+    command: [ "redis-server", "/etc/redis/redis.conf" ]
     ports:
       - "127.0.0.1:6376:6379"
     volumes:
@@ -15,27 +15,13 @@ services:
       timeout: 3s
       retries: 3
 
-  rabbitmq:
-    image: rabbitmq:3-management
-    container_name: rabbitmq-tgbot
-    ports:
-      - "127.0.0.1:5669:5672"
-      - "127.0.0.1:15669:15672"
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
-    restart: unless-stopped
-    healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
   app:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    container_name: tgbot-app
+    container_name: shantajchi-app
+    volumes:
+      - ./docker/system-prompt.txt:/app/system-prompt.txt:ro
     env_file:
       - .env
     ports:
@@ -45,14 +31,12 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
     restart: unless-stopped
     dns:
       - 8.8.8.8
       - 1.1.1.1
     healthcheck:
-      test: [ "CMD-SHELL", "netstat -tuln | grep :6543 || exit 1" ]
+      test: [ "CMD-SHELL", "netstat -tuln | grep :6555 || exit 1" ]
       interval: 30s
       timeout: 5s
       retries: 3
