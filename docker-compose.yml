@@ -37,7 +37,7 @@ services:
       - 1.1.1.1
     healthcheck:
       test: [ "CMD-SHELL", "netstat -tuln | grep :6555 || exit 1" ]
-      interval: 30s
+      interval: 10s
       timeout: 5s
       retries: 3
       start_period: 60s
