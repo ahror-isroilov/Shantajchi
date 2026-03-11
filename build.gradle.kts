@@ -32,7 +32,7 @@ dependencies {
     implementation("org.telegram:telegrambots-spring-boot-starter:6.8.0")
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.google.guava:guava:33.2.1-jre")
-    implementation("org.springframework.ai:spring-ai-starter-model-google-genai")
+    implementation("com.google.genai:google-genai:1.0.0")
     implementation("org.springframework.session:spring-session-data-redis")
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
