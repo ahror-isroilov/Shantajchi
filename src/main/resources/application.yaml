@@ -1,3 +1,5 @@
+server:
+  port: 6555
 spring:
   data:
     redis:
