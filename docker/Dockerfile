@@ -8,7 +8,7 @@ WORKDIR /app
 ENV JAVA_OPTS="-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/dumps/java_heapdump.hprof"
 RUN mkdir -p /app/dumps
 
-ARG JAR_FILE=build/libs/TestMakerNew-0.0.1-SNAPSHOT.jar
+ARG JAR_FILE=build/libs/Shantajchi-0.0.1-SNAPSHOT.jar
 COPY ${JAR_FILE} app.jar
 
 COPY docker/entrypoint.sh .
