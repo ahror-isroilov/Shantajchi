@@ -2,10 +2,11 @@ package uz.shantajchi.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.types.Content;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.telegram.telegrambots.meta.api.methods.ActionType;
+import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.bots.AbsSender;
@@ -17,11 +18,11 @@ import java.util.List;
 @Service
 public class BotResponseService {
 
-    private final GeminiService              geminiService;
-    private final ThreadResolver             threadResolver;
+    private final GeminiService geminiService;
+    private final ThreadResolver threadResolver;
     private final ConversationHistoryService historyService;
-    private final MediaSenderService         mediaSenderService;
-    private final AbsSender                  telegramSender;
+    private final MediaSenderService mediaSenderService;
+    private final AbsSender telegramSender;
 
     public BotResponseService(
             GeminiService geminiService,
@@ -30,11 +31,11 @@ public class BotResponseService {
             MediaSenderService mediaSenderService,
             @Lazy AbsSender telegramSender
     ) {
-        this.geminiService      = geminiService;
-        this.threadResolver     = threadResolver;
-        this.historyService     = historyService;
+        this.geminiService = geminiService;
+        this.threadResolver = threadResolver;
+        this.historyService = historyService;
         this.mediaSenderService = mediaSenderService;
-        this.telegramSender     = telegramSender;
+        this.telegramSender = telegramSender;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -42,17 +43,18 @@ public class BotResponseService {
     // ─────────────────────────────────────────────────────────────────────────
 
     public void handleDirectReply(Message incomingMsg) {
-        long   chatId     = incomingMsg.getChatId();
+        long chatId = incomingMsg.getChatId();
         String senderName = resolveSenderName(incomingMsg);
-        String text       = incomingMsg.getText();
+        String text = incomingMsg.getText();
 
         int threadRootId = threadResolver.resolveThreadRoot(chatId, incomingMsg);
 
         log.info("[BotResponse] Direct reply. chatId={}, thread={}, sender={}",
                 chatId, threadRootId, senderName);
 
+        sendChatAction(chatId);
         // Raw reply may contain [ST:*] or [GIF:*] tags
-        String rawReply   = geminiService.generateWithContext(chatId, threadRootId, senderName, text);
+        String rawReply = geminiService.generateWithContext(chatId, threadRootId, senderName, text);
         String cleanReply = mediaSenderService.extractCleanText(rawReply);
 
         // Send text first, then media below it
@@ -69,8 +71,8 @@ public class BotResponseService {
 
     public void generateAndSend(long chatId, List<String> recentMessages, TriggerReason reason) {
         log.info("[BotResponse] Proactive. chatId={}, reason={}", chatId, reason);
-
-        String rawReply   = geminiService.generateProactive(chatId, recentMessages, reason);
+        sendChatAction(chatId);
+        String rawReply = geminiService.generateProactive(chatId, recentMessages, reason);
         String cleanReply = mediaSenderService.extractCleanText(rawReply);
 
         Message sentMsg = sendText(chatId, cleanReply, null);
@@ -105,10 +107,30 @@ public class BotResponseService {
         }
     }
 
+    /**
+     * Sends a chat action (typing or choosing a sticker) to the group.
+     * Telegram automatically clears this status after 5 seconds or when a message is sent.
+     */
+    public void sendChatAction(long chatId) {
+        try {
+            ActionType actionType = ActionType.TYPING;
+
+            SendChatAction chatAction = SendChatAction.builder()
+                    .chatId(String.valueOf(chatId))
+                    .action(actionType.toString())
+                    .build();
+
+            telegramSender.execute(chatAction);
+            log.debug("[BotResponse] Sent chat action {} to chatId={}", actionType, chatId);
+        } catch (Exception e) {
+            log.error("[BotResponse] Failed to send chat action to chatId={}", chatId, e);
+        }
+    }
+
     private String resolveSenderName(Message msg) {
         if (msg.getFrom() == null) return "Unknown";
         String first = msg.getFrom().getFirstName();
-        String last  = msg.getFrom().getLastName();
+        String last = msg.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
     }
 }
