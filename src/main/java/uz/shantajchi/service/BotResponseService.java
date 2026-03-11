@@ -43,7 +43,7 @@ public class BotResponseService {
     // ─────────────────────────────────────────────────────────────────────────
 
     public void handleDirectReply(Message incomingMsg) {
-        long chatId = incomingMsg.getChatId();
+        String chatId = incomingMsg.getChatId().toString();
         String senderName = resolveSenderName(incomingMsg);
         String text = incomingMsg.getText();
 
@@ -69,7 +69,7 @@ public class BotResponseService {
     // PROACTIVE PATH
     // ─────────────────────────────────────────────────────────────────────────
 
-    public void generateAndSend(long chatId, List<String> recentMessages, TriggerReason reason) {
+    public void generateAndSend(String chatId, List<String> recentMessages, TriggerReason reason) {
         log.info("[BotResponse] Proactive. chatId={}, reason={}", chatId, reason);
         sendChatAction(chatId);
         String rawReply = geminiService.generateProactive(chatId, recentMessages, reason);
@@ -92,7 +92,7 @@ public class BotResponseService {
 
     // ─────────────────────────────────────────────────────────────────────────
 
-    public Message sendText(long chatId, String text, Integer replyToMessageId) {
+    public Message sendText(String chatId, String text, Integer replyToMessageId) {
         try {
             SendMessage.SendMessageBuilder builder = SendMessage.builder()
                     .chatId(String.valueOf(chatId))
@@ -100,7 +100,7 @@ public class BotResponseService {
             if (replyToMessageId != null) {
                 builder.replyToMessageId(replyToMessageId);
             }
-            return (Message) telegramSender.execute(builder.build());
+            return telegramSender.execute(builder.build());
         } catch (Exception e) {
             log.error("[BotResponse] Send failed for chatId={}", chatId, e);
             return null;
@@ -111,7 +111,7 @@ public class BotResponseService {
      * Sends a chat action (typing or choosing a sticker) to the group.
      * Telegram automatically clears this status after 5 seconds or when a message is sent.
      */
-    public void sendChatAction(long chatId) {
+    public void sendChatAction(String chatId) {
         try {
             ActionType actionType = ActionType.TYPING;
 

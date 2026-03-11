@@ -108,7 +108,7 @@ public class BotTriggerService {
      * @param message the raw text of the incoming Telegram message
      * @param chatId  Telegram chat ID (for sending the reply)
      */
-    public void onNewMessage(String message, long chatId) {
+    public void onNewMessage(String message, String chatId) {
         // 0. Never fire while in cooldown
         if (isInCooldown()) {
             tickCounterAndHeat(message);
@@ -133,7 +133,7 @@ public class BotTriggerService {
      *
      * @param chatId Telegram chat ID
      */
-    public void onScheduledSilenceCheck(long chatId) {
+    public void onScheduledSilenceCheck(List<String> chatIds) {
         if (isInCooldown()) return;
 
         long now = Instant.now().getEpochSecond();
@@ -142,7 +142,7 @@ public class BotTriggerService {
         if (now >= wakeTime) {
             log.info("[BotTrigger] Silence waker fired after {}s of quiet",
                     now - getLong(KEY_LAST_BOT_SPOKE, now));
-            fireBot(chatId, TriggerReason.SILENCE_WAKER);
+            chatIds.forEach(id -> fireBot(id, TriggerReason.SILENCE_WAKER));
         }
     }
 
@@ -211,7 +211,7 @@ public class BotTriggerService {
     /**
      * Fires the bot: generates a response, sends it, then resets ALL trigger state.
      */
-    private void fireBot(long chatId, TriggerReason reason) {
+    private void fireBot(String chatId, TriggerReason reason) {
         try {
             // Build context from the sliding window buffer
             List<String> recentMessages = contextBuffer.getRecentMessages(chatId, 20);

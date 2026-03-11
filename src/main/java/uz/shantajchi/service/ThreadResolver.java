@@ -44,7 +44,7 @@ public class ThreadResolver {
      * @param msg    incoming Telegram Message object
      * @return the root message ID of this reply chain
      */
-    public int resolveThreadRoot(long chatId, Message msg) {
+    public int resolveThreadRoot(String chatId, Message msg) {
         int msgId = msg.getMessageId();
 
         if (!msg.isReply() || msg.getReplyToMessage() == null) {
@@ -82,7 +82,7 @@ public class ThreadResolver {
      * @param chatId   Telegram chat ID
      * @param botMsgId message ID of the message the bot just sent
      */
-    public void registerBotMessageAsRoot(long chatId, int botMsgId) {
+    public void registerBotMessageAsRoot(String chatId, int botMsgId) {
         redis.opsForValue().set(
                 rootKey(chatId, botMsgId),
                 String.valueOf(botMsgId),
@@ -91,7 +91,7 @@ public class ThreadResolver {
         log.debug("[ThreadResolver] Registered bot msg={} as thread root", botMsgId);
     }
 
-    private String rootKey(long chatId, int msgId) {
+    private String rootKey(String chatId, int msgId) {
         return "thread_root:" + chatId + ":" + msgId;
     }
 }

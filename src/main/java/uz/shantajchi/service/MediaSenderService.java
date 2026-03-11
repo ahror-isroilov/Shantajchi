@@ -88,7 +88,7 @@ public class MediaSenderService {
      * @param chatId  Telegram chat ID
      * @param rawText full AI response possibly containing media tags
      */
-    public void sendMediaIfPresent(long chatId, String rawText) {
+    public void sendMediaIfPresent(String chatId, String rawText) {
         Matcher matcher = MEDIA_TAG_PATTERN.matcher(rawText);
 
         if (!matcher.find()) return; // no tag found — nothing to send
@@ -114,7 +114,7 @@ public class MediaSenderService {
     // PRIVATE SENDERS
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void sendSticker(long chatId, String fileId, String tag) {
+    private void sendSticker(String chatId, String fileId, String tag) {
         try {
             SendSticker method = SendSticker.builder()
                     .chatId(String.valueOf(chatId))
@@ -127,7 +127,7 @@ public class MediaSenderService {
         }
     }
 
-    private void sendAnimation(long chatId, String fileId, String tag) {
+    private void sendAnimation(String chatId, String fileId, String tag) {
         try {
             SendDocument method = SendDocument.builder()
                     .chatId(String.valueOf(chatId))

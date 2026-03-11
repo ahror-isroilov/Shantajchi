@@ -23,7 +23,7 @@ public class ChatContextBuffer {
     private static final int MAX_BUFFER_SIZE = 50;           // keep last 50 messages
     private static final long BUFFER_TTL_DAYS = 3;            // expire after 3 days of inactivity
 
-    private String bufferKey(long chatId) {
+    private String bufferKey(String chatId) {
         return "bot:context:" + chatId;
     }
 
@@ -35,7 +35,7 @@ public class ChatContextBuffer {
      * @param sender display name of the sender
      * @param text   raw message text
      */
-    public void push(long chatId, String sender, String text) {
+    public void push(String chatId, String sender, String text) {
         String key = bufferKey(chatId);
         String entry = sender + ": " + text;
 
@@ -53,7 +53,7 @@ public class ChatContextBuffer {
      * @param limit  how many recent messages to return
      * @return ordered list (oldest first), empty if none
      */
-    public List<String> getRecentMessages(long chatId, int limit) {
+    public List<String> getRecentMessages(String chatId, int limit) {
         String key = bufferKey(chatId);
         List<String> all = redis.opsForList().range(key, 0, -1);
         if (all == null || all.isEmpty()) return Collections.emptyList();
@@ -66,7 +66,7 @@ public class ChatContextBuffer {
      * Returns the last message timestamp key.
      * Useful for silence-waker to confirm chat is actually quiet.
      */
-    public String lastMessageKey(long chatId) {
+    public String lastMessageKey(String chatId) {
         return "bot:last_msg:" + chatId;
     }
 }

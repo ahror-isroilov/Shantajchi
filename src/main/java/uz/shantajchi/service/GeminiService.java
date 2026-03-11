@@ -52,7 +52,7 @@ public class GeminiService {
     // PATH 1: Context-aware reply (user replied to bot or continued a thread)
     // ─────────────────────────────────────────────────────────────────────────
 
-    public String generateWithContext(long chatId, int threadRootId,
+    public String generateWithContext(String chatId, int threadRootId,
                                       String senderName, String userMessage) {
 
         List<Content> history = historyService.loadHistory(chatId, threadRootId);
@@ -98,7 +98,7 @@ public class GeminiService {
      * that is done by BotResponseService after it receives the real
      * Telegram message ID. Use getLastProactiveHistory() to retrieve the snapshot.
      */
-    public String generateProactive(long chatId, List<String> recentContext,
+    public String generateProactive(String chatId, List<String> recentContext,
                                     TriggerReason reason) {
 
         log.info("[Gemini] Proactive message. reason={}, contextLines={}",

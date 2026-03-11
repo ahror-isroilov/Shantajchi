@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.api.objects.Update;
 import uz.shantajchi.service.*;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Receives every Telegram update and routes it through the trigger pipeline.
@@ -32,8 +33,8 @@ public class TelegramUpdateListener {
     @Value("${bot.telegram.username}")
     private String BOT_USERNAME;
 
-    @Value("${bot.target-chat-id}")
-    private String GROUP_ID;
+    @Value("#{'${bot.target-chat-ids}'.split(',')}")
+    private List<String> targetGroupIds;
 
     public void onUpdate(Update update) {
         if (!update.hasMessage() || !update.getMessage().hasText()) {
@@ -42,9 +43,9 @@ public class TelegramUpdateListener {
         }
 
         Message msg = update.getMessage();
-        long chatId = msg.getChatId();
+        String chatId = msg.getChatId().toString();
 
-        if (!String.valueOf(chatId).equals(GROUP_ID)) {
+        if (!targetGroupIds.contains(String.valueOf(chatId))) {
             log.info("Ignored message from unauthorized chat: {}", chatId);
 
             // Send the dismissive "I'm not looking for you" message
@@ -91,7 +92,7 @@ public class TelegramUpdateListener {
                 && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
-    private boolean isPartOfBotThread(long chatId, Message msg) {
+    private boolean isPartOfBotThread(String chatId, Message msg) {
         if (!msg.isReply() || msg.getReplyToMessage() == null) return false;
         int threadRoot = threadResolver.resolveThreadRoot(chatId, msg);
         return historyService.hasHistory(chatId, threadRoot);

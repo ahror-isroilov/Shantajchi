@@ -9,7 +9,7 @@ spring:
 
 bot:
   system-prompt-file: /app/system-prompt.txt
-  target-chat-id: ${BOT_GROUP_ID:id}
+  target-chat-ids: ${BOT_GROUP_IDS:id}
   telegram:
     token: ${BOT_TOKEN:token}
     username: ${BOT_USERNAME:username}

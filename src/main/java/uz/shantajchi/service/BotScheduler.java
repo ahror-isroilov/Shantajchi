@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * Scheduled heartbeat that checks if the silence-waker trigger should fire.
  * <p>
@@ -18,8 +20,8 @@ public class BotScheduler {
 
     private final BotTriggerService botTriggerService;
 
-    @Value("${bot.target-chat-id}")
-    private long targetChatId;
+    @Value("#{'${bot.target-chat-ids}'.split(',')}")
+    private List<String> targetGroupIds;
 
     /**
      * Silence-waker check.
@@ -29,6 +31,6 @@ public class BotScheduler {
     @Scheduled(fixedDelayString = "${bot.scheduler.silence-check-ms:300000}")
     public void silenceWakerCheck() {
         log.debug("[BotScheduler] Silence waker heartbeat");
-        botTriggerService.onScheduledSilenceCheck(targetChatId);
+        botTriggerService.onScheduledSilenceCheck(targetGroupIds);
     }
 }

@@ -35,15 +35,16 @@ public class ConversationHistoryService {
      * Load stored history for a thread as a list of Content objects.
      * Returns empty list if no history exists — bot starts fresh.
      */
-    public List<Content> loadHistory(long chatId, int threadRootId) {
-        String key  = redisKey(chatId, threadRootId);
+    public List<Content> loadHistory(String chatId, int threadRootId) {
+        String key = redisKey(chatId, threadRootId);
         String json = redis.opsForValue().get(key);
 
         if (json == null || json.isBlank()) return new ArrayList<>();
 
         try {
             List<Map<String, String>> raw = objectMapper.readValue(
-                    json, new TypeReference<>() {}
+                    json, new TypeReference<>() {
+                    }
             );
             List<Content> history = new ArrayList<>();
             for (Map<String, String> entry : raw) {
@@ -70,7 +71,7 @@ public class ConversationHistoryService {
      * @param threadRootId root message ID of this reply chain
      * @param history      result of chatSession.getHistory(true)
      */
-    public void saveHistory(long chatId, int threadRootId, ImmutableList<Content> history) {
+    public void saveHistory(String chatId, int threadRootId, ImmutableList<Content> history) {
         String key = redisKey(chatId, threadRootId);
 
         try {
@@ -110,11 +111,11 @@ public class ConversationHistoryService {
      * Returns true if a prior conversation exists for this thread.
      * Used by TelegramUpdateListener to detect reply-chain continuations.
      */
-    public boolean hasHistory(long chatId, int threadRootId) {
+    public boolean hasHistory(String chatId, int threadRootId) {
         return Boolean.TRUE.equals(redis.hasKey(redisKey(chatId, threadRootId)));
     }
 
-    public void clearThread(long chatId, int threadRootId) {
+    public void clearThread(String chatId, int threadRootId) {
         redis.delete(redisKey(chatId, threadRootId));
     }
 
@@ -122,7 +123,7 @@ public class ConversationHistoryService {
     // PRIVATE HELPERS
     // ─────────────────────────────────────────────────────────────────────────
 
-    private String redisKey(long chatId, int threadRootId) {
+    private String redisKey(String chatId, int threadRootId) {
         return "conv:" + chatId + ":" + threadRootId;
     }
 
