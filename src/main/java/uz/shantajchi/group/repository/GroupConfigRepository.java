@@ -1,9 +1,23 @@
 package uz.shantajchi.group.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import uz.shantajchi.group.GroupConfig;
 
+import java.util.Optional;
+
 @Repository
 public interface GroupConfigRepository extends JpaRepository<GroupConfig, Long> {
+    Optional<GroupConfig> findByGroupGroupId(Long groupId);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO group_config (group_id, bot_name, base_mood, response_rate, updated_at)
+            VALUES (:groupId, 'Shantajchi', 'neutral', 50, NOW())
+            ON CONFLICT (group_id) DO NOTHING
+            """, nativeQuery = true)
+    void insertIfAbsent(@Param("groupId") Long groupId);
 }

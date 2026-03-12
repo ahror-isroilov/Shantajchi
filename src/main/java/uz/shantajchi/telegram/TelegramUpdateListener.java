@@ -3,7 +3,6 @@ package uz.shantajchi.telegram;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -132,12 +131,7 @@ public class TelegramUpdateListener {
 
         switch (status) {
             case "member", "administrator" -> {
-                if (addedBy != null) try {
-                    groupService.onBotAdded(chat, addedBy);
-                } catch (
-                        DataIntegrityViolationException e) {
-                    log.warn("[Listener] Concurrent insert for group {} ignored", chat.getId());
-                }
+                if (addedBy != null) groupService.onBotAdded(chat, addedBy);
             }
             case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
             default -> log.debug("[Listener] Unhandled member status: {}", status);
