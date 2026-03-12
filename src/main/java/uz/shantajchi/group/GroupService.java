@@ -12,6 +12,7 @@ import uz.shantajchi.group.repository.GroupRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @Slf4j
 @Service
@@ -42,7 +43,11 @@ public class GroupService {
             group.setLastActiveAt(OffsetDateTime.now());
             groupRepository.save(group);
             log.info("[GroupService] Reactivated group {} ({})", groupId, title);
-        } else {
+            return;
+        }
+
+        // Guard against duplicate concurrent inserts (Telegram fires myChatMember twice)
+        try {
             Group group = Group.builder()
                     .groupId(groupId)
                     .ownerId(addedBy)
@@ -52,7 +57,7 @@ public class GroupService {
                     .addedAt(OffsetDateTime.now())
                     .lastActiveAt(OffsetDateTime.now())
                     .build();
-            groupRepository.save(group);
+            groupRepository.saveAndFlush(group);
 
             GroupConfig config = GroupConfig.builder()
                     .groupId(groupId)
@@ -61,7 +66,7 @@ public class GroupService {
                     .baseMood("neutral")
                     .responseRate((short) 50)
                     .build();
-            groupConfigRepository.save(config);
+            groupConfigRepository.saveAndFlush(config);
 
             BotMood mood = BotMood.builder()
                     .groupId(groupId)
@@ -74,11 +79,15 @@ public class GroupService {
             botMoodRepository.save(mood);
 
             log.info("[GroupService] Registered new group {} ({}), owner={}", groupId, title, addedBy);
+
+        } catch (DataIntegrityViolationException e) {
+            // Second concurrent request lost the race — group already inserted, safe to ignore
+            log.warn("[GroupService] Duplicate insert for group {} ignored (concurrent myChatMember events)", groupId);
         }
     }
 
     /**
-     * Bot was removed or banned from a group. Marks it inactive — data is kept.
+     * Bot was removed or banned from a group. Marks it inactive ? data is kept.
      */
     @Transactional
     public void onBotRemoved(Long groupId) {
