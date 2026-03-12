@@ -17,7 +17,6 @@ import uz.shantajchi.bot.service.OwnerIntentClassifier;
 import uz.shantajchi.group.GroupService;
 import uz.shantajchi.service.*;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -129,13 +128,7 @@ public class TelegramUpdateListener {
         String status = newStatus.getStatus();
 
         log.info("[Listener] my_chat_member: group={} status={}", chat.getId(), status);
-        String lockKey = "lock:group_status:" + chat.getId();
-        Boolean isFirstEvent = redis.opsForValue().setIfAbsent(lockKey, "1", Duration.ofSeconds(2));
 
-        if (Boolean.FALSE.equals(isFirstEvent)) {
-            log.info("[Listener] Ignoring concurrent my_chat_member event for group {}", chat.getId());
-            return;
-        }
         switch (status) {
             case "member", "administrator" -> {
                 if (addedBy != null) groupService.onBotAdded(chat, addedBy);

@@ -48,7 +48,6 @@ public class GroupService {
 
         try {
             Group group = Group.builder()
-                    .groupId(groupId)
                     .ownerId(addedBy)
                     .title(title)
                     .language("uz")
@@ -59,7 +58,6 @@ public class GroupService {
             groupRepository.saveAndFlush(group);
 
             GroupConfig config = GroupConfig.builder()
-                    .groupId(groupId)
                     .group(group)
                     .botName("Shantajchi")
                     .baseMood("neutral")
@@ -68,7 +66,6 @@ public class GroupService {
             groupConfigRepository.saveAndFlush(config);
 
             BotMood mood = BotMood.builder()
-                    .groupId(groupId)
                     .group(group)
                     .mood("neutral")
                     .energy((short) 60)
