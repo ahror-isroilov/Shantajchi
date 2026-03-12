@@ -1,4 +1,22 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-shantajchi
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:}
+      POSTGRES_USER: ${POSTGRES_USER:}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5425:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shantajchi} -d ${POSTGRES_DB:-shantajchi}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   redis:
     image: redis:alpine
     container_name: redis-shantajchi
@@ -29,6 +47,8 @@ services:
       - "5001:5005"
     working_dir: /app
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     restart: unless-stopped
@@ -43,4 +63,5 @@ services:
       start_period: 30s
 
 volumes:
+  postgres_data:
   redis_data:

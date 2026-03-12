@@ -5,84 +5,141 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
-import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import uz.shantajchi.bot.service.KnowledgeUpdateService;
+import uz.shantajchi.bot.service.MemberKnowledgeService;
+import uz.shantajchi.bot.service.MoodUpdateService;
+import uz.shantajchi.bot.service.OwnerIntentClassifier;
+import uz.shantajchi.group.GroupService;
 import uz.shantajchi.service.*;
 
 import java.time.Instant;
-import java.util.List;
+import java.util.Optional;
 
-/**
- * Receives every Telegram update and routes it through the trigger pipeline.
- * <p>
- * Wire this into your TelegramLongPollingBot#onUpdateReceived() or
- * your Spring Webhook controller — wherever you receive raw Updates.
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class TelegramUpdateListener {
 
-    private final BotTriggerService botTriggerService;
-    private final ChatContextBuffer contextBuffer;
-    private final StringRedisTemplate redis;
+    private final GroupService groupService;
+    private final OwnerIntentClassifier ownerIntentClassifier;
+    private final DecisionEngine decisionEngine;
     private final BotResponseService botResponseService;
+    private final ChatContextBuffer contextBuffer;
     private final ConversationHistoryService historyService;
     private final ThreadResolver threadResolver;
+    private final MoodUpdateService moodUpdateService;
+    private final KnowledgeUpdateService knowledgeUpdateService;
+    private final MemberKnowledgeService memberKnowledgeService;
+    private final StringRedisTemplate redis;
+    private final MediaPreprocessor mediaPreprocessor;
 
     @Value("${bot.telegram.username}")
-    private String BOT_USERNAME;
-
-    @Value("#{'${bot.target-chat-ids}'.split(',')}")
-    private List<String> targetGroupIds;
+    private String botUsername;
 
     public void onUpdate(Update update) {
-        if (!update.hasMessage() || !update.getMessage().hasText()) {
-            log.warn("There is nothing to process!");
+        if (update.hasMyChatMember()) {
+            handleMyChatMember(update.getMyChatMember());
             return;
         }
 
+        if (!update.hasMessage()) return;
         Message msg = update.getMessage();
-        String chatId = msg.getChatId().toString();
+        if (msg == null) return;
 
-        if (!targetGroupIds.contains(String.valueOf(chatId))) {
-            log.info("Ignored message from unauthorized chat: {}", chatId);
+        Long chatId = msg.getChatId();
+        if (chatId > 0) return;
 
-            // Send the dismissive "I'm not looking for you" message
-            botResponseService.sendText(chatId, "San bilan gaplashkim kelmayapti. Pshnx.", null);
-
-            // Stop processing so it doesn't hit the AI or save to history
+        if (!groupService.isActiveGroup(chatId)) {
+            log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
         }
 
-        String text = msg.getText();
-        String sender = resolveSenderName(msg);
+        boolean hasText = msg.hasText();
+        boolean hasVoice = msg.hasVoice();
+        boolean hasPhoto = msg.hasPhoto();
+        if (!hasText && !hasVoice && !hasPhoto) return;
 
+        String sender = resolveSenderName(msg);
+        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        String chatIdStr = String.valueOf(chatId);
+
+        if (userId != null) {
+            Optional<Long> ownerId = groupService.getOwnerId(chatId);
+            if (ownerId.isPresent() && ownerId.get().equals(userId)) {
+                boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, msg.getText());
+                if (wasDirective) {
+                    log.info("[Listener] Owner directive saved — skipping normal flow");
+                    return;
+                }
+            }
+        }
+
+        if (hasVoice) {
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender);
+            if (transcription == null) {
+                contextBuffer.push(chatIdStr, sender, "[voice message]");
+            }
+        } else if (hasPhoto) {
+            if (msg.getCaption() != null && !msg.getCaption().isBlank()) {
+                contextBuffer.push(chatIdStr, sender, msg.getCaption());
+            }
+            mediaPreprocessor.processImageAsync(msg, sender);
+        } else {
+            contextBuffer.push(chatIdStr, sender, msg.getText());
+        }
+
+        groupService.touchLastActive(chatId);
         redis.opsForValue().set(
-                contextBuffer.lastMessageKey(chatId),
+                contextBuffer.lastMessageKey(String.valueOf(chatId)),
                 String.valueOf(Instant.now().getEpochSecond())
         );
 
-        contextBuffer.push(chatId, sender, text);
+        if (userId != null) {
+            memberKnowledgeService.upsertMember(chatId, userId, sender, null, null);
+        }
 
-        // ── 1. Direct @mention → treat as a direct reply (context-aware) ─────
-        // The bot was explicitly called out — always respond with full context.
-        if (isDirectMention(msg, text)) {
-            log.debug("[Listener] Direct mention from {}", sender);
-            botResponseService.handleDirectReply(msg);
+        moodUpdateService.maybeUpdate(chatId, String.valueOf(chatId));
+        knowledgeUpdateService.maybeUpdate(
+                chatId, String.valueOf(chatId),
+                userId != null ? userId : 0L, sender);
+
+        if (hasText && isDirectMention(msg.getText())) {
+            botResponseService.handleDirectReply(chatId, msg);
             return;
         }
 
-        // ── 2. Reply to bot or continuation of an existing bot thread ─────────
-        // User replied to the bot's message, or replied within a thread the bot started.
-        if (isReplyToBot(msg) || isPartOfBotThread(chatId, msg)) {
-            log.debug("[Listener] Reply/thread continuation from {}", sender);
-            botResponseService.handleDirectReply(msg);
+        if (isReplyToBot(msg) || isPartOfBotThread(chatIdStr, msg)) {
+            botResponseService.handleDirectReply(chatId, msg);
             return;
         }
 
-        // ── Everything else → smart trigger engine ────────────────────────────
-        botTriggerService.onNewMessage(text, chatId);
+        decisionEngine.onMessage(chatId, String.valueOf(chatId), msg);
+    }
+
+    private void handleMyChatMember(ChatMemberUpdated update) {
+        ChatMember newStatus = update.getNewChatMember();
+        Chat chat = update.getChat();
+        Long addedBy = update.getFrom() != null ? update.getFrom().getId() : null;
+        String status = newStatus.getStatus();
+
+        log.info("[Listener] my_chat_member: group={} status={}", chat.getId(), status);
+
+        switch (status) {
+            case "member", "administrator" -> {
+                if (addedBy != null) groupService.onBotAdded(chat, addedBy);
+            }
+            case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
+            default -> log.debug("[Listener] Unhandled member status: {}", status);
+        }
+    }
+
+    private boolean isDirectMention(String text) {
+        return text.contains("@" + botUsername);
     }
 
     private boolean isReplyToBot(Message msg) {
@@ -98,25 +155,10 @@ public class TelegramUpdateListener {
         return historyService.hasHistory(chatId, threadRoot);
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-
-    private boolean isDirectMention(Message msg, String text) {
-        // Direct @mention in text
-        if (text.contains(BOT_USERNAME)) return true;
-
-        // Reply to the bot's own message
-        return msg.isReply()
-                && msg.getReplyToMessage() != null
-                && msg.getReplyToMessage().getFrom() != null
-                && msg.getReplyToMessage().getFrom().getIsBot();
-    }
-
     private String resolveSenderName(Message msg) {
         if (msg.getFrom() == null) return "Unknown";
         String first = msg.getFrom().getFirstName();
         String last = msg.getFrom().getLastName();
-        return (last != null && !last.isBlank())
-                ? first + " " + last
-                : first;
+        return (last != null && !last.isBlank()) ? first + " " + last : first;
     }
 }

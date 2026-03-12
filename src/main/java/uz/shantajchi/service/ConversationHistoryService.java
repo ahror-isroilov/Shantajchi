@@ -26,11 +26,6 @@ public class ConversationHistoryService {
 
     private static final Duration THREAD_TTL = Duration.ofHours(48);
     private static final int MAX_TURNS = 20; // 10 user+model pairs
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // LOAD — called before creating a Chat session
-    // ─────────────────────────────────────────────────────────────────────────
-
     /**
      * Load stored history for a thread as a list of Content objects.
      * Returns empty list if no history exists — bot starts fresh.
@@ -57,10 +52,6 @@ public class ConversationHistoryService {
             return new ArrayList<>();
         }
     }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // SAVE — called after chat.sendMessage() using chat.getHistory(true)
-    // ─────────────────────────────────────────────────────────────────────────
 
     /**
      * Saves the full history snapshot returned by chat.getHistory(true).
@@ -103,10 +94,6 @@ public class ConversationHistoryService {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // UTILITY
-    // ─────────────────────────────────────────────────────────────────────────
-
     /**
      * Returns true if a prior conversation exists for this thread.
      * Used by TelegramUpdateListener to detect reply-chain continuations.
@@ -118,10 +105,6 @@ public class ConversationHistoryService {
     public void clearThread(String chatId, int threadRootId) {
         redis.delete(redisKey(chatId, threadRootId));
     }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // PRIVATE HELPERS
-    // ─────────────────────────────────────────────────────────────────────────
 
     private String redisKey(String chatId, int threadRootId) {
         return "conv:" + chatId + ":" + threadRootId;

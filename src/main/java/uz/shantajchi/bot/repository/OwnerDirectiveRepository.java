@@ -1,0 +1,30 @@
+package uz.shantajchi.bot.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.stereotype.Repository;
+import uz.shantajchi.bot.OwnerDirective;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+@Repository
+public interface OwnerDirectiveRepository extends JpaRepository<OwnerDirective,Long> {
+    @Query("""
+        SELECT d FROM OwnerDirective d
+        WHERE d.group.groupId = :groupId
+          AND d.active = true
+          AND (d.expiresAt IS NULL OR d.expiresAt > :now)
+        ORDER BY d.issuedAt ASC
+    """)
+    List<OwnerDirective> findActiveByGroupId(Long groupId, OffsetDateTime now);
+
+    @Modifying
+    @Query("""
+        UPDATE OwnerDirective d
+        SET d.active = false, d.revokedAt = :now
+        WHERE d.active = true AND d.expiresAt IS NOT NULL AND d.expiresAt <= :now
+    """)
+    int expireOldDirectives(OffsetDateTime now);
+}

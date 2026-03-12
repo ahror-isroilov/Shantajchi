@@ -24,26 +24,30 @@ repositories {
     mavenCentral()
 }
 
-extra["springAiVersion"] = "1.1.2"
-
 dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-web")
-    implementation("org.telegram:telegrambots-spring-boot-starter:6.8.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind")
-    implementation("com.google.guava:guava:33.2.1-jre")
-    implementation("com.google.genai:google-genai:1.0.0")
+
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.session:spring-session-data-redis")
+
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.flywaydb:flyway-core")
+    implementation("org.flywaydb:flyway-database-postgresql")
+    runtimeOnly("org.postgresql:postgresql")
+
+    implementation("org.telegram:telegrambots-springboot-webhook-starter:7.11.0")
+    implementation("org.telegram:telegrambots-client:7.11.0")
+
+    implementation("com.google.genai:google-genai:1.0.0")
+    implementation("com.google.guava:guava:33.2.1-jre")
+
+    implementation("com.fasterxml.jackson.core:jackson-databind")
+
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-dependencyManagement {
-    imports {
-        mavenBom("org.springframework.ai:spring-ai-bom:${property("springAiVersion")}")
-    }
 }
 
 tasks.withType<Test> {
