@@ -20,7 +20,6 @@ public class GroupConfig implements Persistable<Long> {
     private Long groupId;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @MapsId
     @JoinColumn(name = "group_id")
     private Group group;
 
