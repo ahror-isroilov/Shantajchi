@@ -2,7 +2,10 @@ package uz.shantajchi.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
-import com.google.genai.types.*;
+import com.google.genai.types.Content;
+import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -71,6 +74,7 @@ public class GeminiService {
 
     private GenerateContentConfig buildConfig(String systemPrompt) {
         return GenerateContentConfig.builder()
+                .temperature(1.2f)
                 .systemInstruction(Content.builder()
                         .role("system")
                         .parts(ImmutableList.of(Part.fromText(systemPrompt)))
