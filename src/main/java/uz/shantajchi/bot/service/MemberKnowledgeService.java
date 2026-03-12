@@ -24,17 +24,6 @@ public class MemberKnowledgeService {
     private final GroupLoreRepository groupLoreRepository;
     private final GroupRepository groupRepository;
 
-    /**
-     * Returns all known member profiles for a group, formatted as a
-     * prompt injection block for ContextAssemblyService.
-     * <p>
-     * Example output:
-     * [GROUP MEMBERS]
-     * - Ahror (owner): perfectionist, gets annoyed by sloppy arguments.
-     * Bot attitude: respectful but doesn't hold back.
-     * - Asadbek: loud, always confident even when wrong. Bot attitude: favorite target.
-     * [END GROUP MEMBERS]
-     */
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
         List<MemberProfile> profiles = memberProfileRepository.findByIdGroupId(groupId);
@@ -59,19 +48,19 @@ public class MemberKnowledgeService {
                 """.formatted(lines);
     }
 
-    /**
-     * Upserts a member profile. Called by KnowledgeUpdateService after
-     * each async Gemini evaluation.
-     */
     @Transactional
     public void upsertMember(Long groupId, Long userId, String name,
                              String traits, String botAttitude) {
         MemberProfileId id = new MemberProfileId(groupId, userId);
         MemberProfile profile = memberProfileRepository.findById(id)
-                .orElseGet(() -> MemberProfile.builder()
-                        .group(groupRepository.getReferenceById(groupId))
-                        .id(id)
-                        .build());
+                .orElseGet(() -> {
+                    MemberProfile p = new MemberProfile();
+                    p.setId(id);
+                    p.setGroup(groupRepository.getReferenceById(groupId));
+                    p.setBotAttitude("neutral");
+                    p.setLastUpdated(OffsetDateTime.now());
+                    return p;
+                });
 
         profile.setName(name);
         if (traits != null && !traits.isBlank()) profile.setTraits(traits);
@@ -82,15 +71,6 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted member profile: group={} user={} name={}", groupId, userId, name);
     }
 
-    /**
-     * Returns all group lore entries formatted as a prompt injection block.
-     * <p>
-     * Example output:
-     * [GROUP LORE — shared history and running jokes]
-     * - inside_joke: "qovoqbosh" is what they call anyone who loses an argument.
-     * - drama: Asadbek and Matjon had a fight about CS2 ranks that lasted 3 days.
-     * [END GROUP LORE]
-     */
     @Transactional(readOnly = true)
     public String buildLoreBlock(Long groupId) {
         List<GroupLore> lore = groupLoreRepository.findByIdGroupId(groupId);
@@ -107,17 +87,17 @@ public class MemberKnowledgeService {
                 """.formatted(lines);
     }
 
-    /**
-     * Upserts a lore entry. Key examples: "inside_joke", "drama", "recurring_topic".
-     * Called by KnowledgeUpdateService.
-     */
     @Transactional
     public void upsertLore(Long groupId, String key, String summary) {
         GroupLoreId id = new GroupLoreId(groupId, key);
         GroupLore lore = groupLoreRepository.findById(id)
-                .orElseGet(() -> GroupLore.builder()
-                        .group(groupRepository.getReferenceById(groupId))
-                        .id(id).build());
+                .orElseGet(() -> {
+                    GroupLore l = new GroupLore();
+                    l.setId(id);
+                    l.setGroup(groupRepository.getReferenceById(groupId));
+                    l.setLastUpdated(OffsetDateTime.now());
+                    return l;
+                });
 
         lore.setSummary(summary);
         lore.setLastUpdated(OffsetDateTime.now());

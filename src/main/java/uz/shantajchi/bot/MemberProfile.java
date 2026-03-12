@@ -29,6 +29,7 @@ public class MemberProfile {
     @Column(name = "traits", columnDefinition = "TEXT")
     private String traits;
 
+    @Builder.Default
     @Column(name = "bot_attitude", nullable = false)
     private String botAttitude = "neutral";
 
