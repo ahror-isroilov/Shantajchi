@@ -10,6 +10,7 @@ import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.group.GroupLore;
 import uz.shantajchi.group.GroupLoreId;
 import uz.shantajchi.group.repository.GroupLoreRepository;
+import uz.shantajchi.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -21,17 +22,18 @@ import java.util.stream.Collectors;
 public class MemberKnowledgeService {
     private final MemberProfileRepository memberProfileRepository;
     private final GroupLoreRepository groupLoreRepository;
+    private final GroupRepository groupRepository;
 
     /**
      * Returns all known member profiles for a group, formatted as a
      * prompt injection block for ContextAssemblyService.
-     *
+     * <p>
      * Example output:
-     *   [GROUP MEMBERS]
-     *   - Ahror (owner): perfectionist, gets annoyed by sloppy arguments.
-     *     Bot attitude: respectful but doesn't hold back.
-     *   - Asadbek: loud, always confident even when wrong. Bot attitude: favorite target.
-     *   [END GROUP MEMBERS]
+     * [GROUP MEMBERS]
+     * - Ahror (owner): perfectionist, gets annoyed by sloppy arguments.
+     * Bot attitude: respectful but doesn't hold back.
+     * - Asadbek: loud, always confident even when wrong. Bot attitude: favorite target.
+     * [END GROUP MEMBERS]
      */
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
@@ -67,11 +69,12 @@ public class MemberKnowledgeService {
         MemberProfileId id = new MemberProfileId(groupId, userId);
         MemberProfile profile = memberProfileRepository.findById(id)
                 .orElseGet(() -> MemberProfile.builder()
+                        .group(groupRepository.getReferenceById(groupId))
                         .id(id)
                         .build());
 
         profile.setName(name);
-        if (traits != null && !traits.isBlank())      profile.setTraits(traits);
+        if (traits != null && !traits.isBlank()) profile.setTraits(traits);
         if (botAttitude != null && !botAttitude.isBlank()) profile.setBotAttitude(botAttitude);
         profile.setLastUpdated(OffsetDateTime.now());
 
@@ -81,12 +84,12 @@ public class MemberKnowledgeService {
 
     /**
      * Returns all group lore entries formatted as a prompt injection block.
-     *
+     * <p>
      * Example output:
-     *   [GROUP LORE — shared history and running jokes]
-     *   - inside_joke: "qovoqbosh" is what they call anyone who loses an argument.
-     *   - drama: Asadbek and Matjon had a fight about CS2 ranks that lasted 3 days.
-     *   [END GROUP LORE]
+     * [GROUP LORE — shared history and running jokes]
+     * - inside_joke: "qovoqbosh" is what they call anyone who loses an argument.
+     * - drama: Asadbek and Matjon had a fight about CS2 ranks that lasted 3 days.
+     * [END GROUP LORE]
      */
     @Transactional(readOnly = true)
     public String buildLoreBlock(Long groupId) {
@@ -112,7 +115,9 @@ public class MemberKnowledgeService {
     public void upsertLore(Long groupId, String key, String summary) {
         GroupLoreId id = new GroupLoreId(groupId, key);
         GroupLore lore = groupLoreRepository.findById(id)
-                .orElseGet(() -> GroupLore.builder().id(id).build());
+                .orElseGet(() -> GroupLore.builder()
+                        .group(groupRepository.getReferenceById(groupId))
+                        .id(id).build());
 
         lore.setSummary(summary);
         lore.setLastUpdated(OffsetDateTime.now());
@@ -120,6 +125,7 @@ public class MemberKnowledgeService {
         groupLoreRepository.save(lore);
         log.debug("[Knowledge] Upserted lore: group={} key={}", groupId, key);
     }
+
     public record KnowledgeContext(String memberBlock, String loreBlock) {
         public boolean isEmpty() {
             return memberBlock.isBlank() && loreBlock.isBlank();
