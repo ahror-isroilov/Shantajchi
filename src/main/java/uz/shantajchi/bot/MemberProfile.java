@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.bot;
+package uz.shantajchi.bot;
 
 
 import jakarta.persistence.*;

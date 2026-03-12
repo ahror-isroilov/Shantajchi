@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.service;
+package uz.shantajchi.service;
 
 import com.google.genai.Client;
 import com.google.genai.types.Content;

@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.config;
+package uz.shantajchi.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;

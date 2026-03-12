@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.service;
+package uz.shantajchi.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;

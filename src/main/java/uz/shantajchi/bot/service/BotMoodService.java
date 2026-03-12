@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.bot.service;
+package uz.shantajchi.bot.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -84,7 +84,6 @@ public class BotMoodService {
                 .orElseGet(() -> {
                     Group group = groupRepository.getReferenceById(groupId);
                     return BotMood.builder()
-                            .groupId(groupId)
                             .group(group)
                             .build();
                 });
@@ -122,7 +121,6 @@ public class BotMoodService {
     private BotMood defaultMood(Long groupId) {
         Group group = groupRepository.getReferenceById(groupId);
         return BotMood.builder()
-                .groupId(groupId)
                 .group(group)
                 .mood(MOOD_NEUTRAL)
                 .energy((short) 60)

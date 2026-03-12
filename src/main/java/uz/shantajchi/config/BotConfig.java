@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.config;
+package uz.shantajchi.config;
 
 import com.google.genai.Client;
 import lombok.extern.slf4j.Slf4j;

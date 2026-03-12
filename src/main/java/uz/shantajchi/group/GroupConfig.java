@@ -1,4 +1,4 @@
-﻿package uz.shantajchi.group;
+package uz.shantajchi.group;
 
 import jakarta.persistence.*;
 import lombok.*;
