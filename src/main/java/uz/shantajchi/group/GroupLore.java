@@ -17,8 +17,6 @@ public class GroupLore {
     @JoinColumn(name = "group_id")
     private Group group;
 
-    // AI-written running summary: "Ongoing rent dispute since Tuesday.
-    // Davron keeps calculating who owes what."
     @Column(name = "summary", nullable = false, columnDefinition = "TEXT")
     private String summary;
 

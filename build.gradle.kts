@@ -35,7 +35,6 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
-    implementation("org.telegram:telegrambots-springboot-webhook-starter:7.11.0")
     implementation("org.telegram:telegrambots-client:7.11.0")
 
     implementation("com.google.genai:google-genai:1.0.0")
