@@ -11,7 +11,7 @@ CREATE TABLE groups (
 
 CREATE TABLE group_config (
                               id            BIGSERIAL    PRIMARY KEY,
-                              group_id      BIGINT       NOT NULL UNIQUE REFERENCES groups (group_id) ON DELETE CASCADE,
+                              group_id      BIGINT       NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
                               bot_name      VARCHAR(100) NOT NULL DEFAULT 'Shantajchi',
                               base_mood     VARCHAR(50)  NOT NULL DEFAULT 'neutral',
                               response_rate SMALLINT     NOT NULL DEFAULT 50 CHECK (response_rate BETWEEN 0 AND 100),
@@ -21,7 +21,7 @@ CREATE TABLE group_config (
 
 CREATE TABLE bot_mood (
                           id         BIGSERIAL    PRIMARY KEY,
-                          group_id   BIGINT       NOT NULL UNIQUE REFERENCES groups (group_id) ON DELETE CASCADE,
+                          group_id   BIGINT       NOT NULL UNIQUE REFERENCES groups (id) ON DELETE CASCADE,
                           mood       VARCHAR(50)  NOT NULL DEFAULT 'neutral',
                           energy     SMALLINT     NOT NULL DEFAULT 60 CHECK (energy BETWEEN 0 AND 100),
                           reason     TEXT,
@@ -30,7 +30,7 @@ CREATE TABLE bot_mood (
 
 CREATE TABLE owner_directives (
                                   id         BIGSERIAL    PRIMARY KEY,
-                                  group_id   BIGINT       NOT NULL REFERENCES groups (group_id) ON DELETE CASCADE,
+                                  group_id   BIGINT       NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
                                   owner_id   BIGINT       NOT NULL,
                                   raw_text   TEXT         NOT NULL,
                                   directive  TEXT         NOT NULL,
@@ -45,7 +45,7 @@ CREATE INDEX idx_owner_directives_group_active
     WHERE active = TRUE;
 
 CREATE TABLE member_profiles (
-                                 group_id     BIGINT       NOT NULL REFERENCES groups (group_id) ON DELETE CASCADE,
+                                 group_id     BIGINT       NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
                                  user_id      BIGINT       NOT NULL,
                                  name         VARCHAR(100),
                                  traits       TEXT,
@@ -55,7 +55,7 @@ CREATE TABLE member_profiles (
 );
 
 CREATE TABLE group_lore (
-                            group_id     BIGINT       NOT NULL REFERENCES groups (group_id) ON DELETE CASCADE,
+                            group_id     BIGINT       NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
                             key          VARCHAR(100) NOT NULL,
                             summary      TEXT         NOT NULL,
                             last_updated TIMESTAMPTZ  NOT NULL DEFAULT NOW(),

@@ -11,12 +11,14 @@ import java.util.Optional;
 
 @Repository
 public interface BotMoodRepository extends JpaRepository<BotMood, Long> {
+
     Optional<BotMood> findByGroupGroupId(Long groupId);
 
     @Modifying
     @Query(value = """
             INSERT INTO bot_mood (group_id, mood, energy, reason, updated_at)
-            VALUES (:groupId, 'neutral', 60, 'Just joined the group.', NOW())
+            SELECT id, 'neutral', 60, 'Just joined the group.', NOW()
+            FROM groups WHERE group_id = :groupId
             ON CONFLICT (group_id) DO NOTHING
             """, nativeQuery = true)
     void insertIfAbsent(@Param("groupId") Long groupId);
