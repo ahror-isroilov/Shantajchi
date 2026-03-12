@@ -92,7 +92,7 @@ public class BotResponseService {
 
         types[0] = preferSticker ? MediaType.ST : MediaType.GIF;
         types[1] = preferSticker ? MediaType.GIF : MediaType.ST;
-        types[2] = preferSticker ? MediaType.ST : MediaType.GIF; // lmao fallback, same preferred type
+        types[2] = preferSticker ? MediaType.ST : MediaType.GIF;
 
         fileIds[0] = mediaStore.randomFileId(types[0], group);
         fileIds[1] = fileIds[0] == null ? mediaStore.randomFileId(types[1], group) : null;
@@ -109,7 +109,6 @@ public class BotResponseService {
         log.warn("[BotResponse] Media-only: no file found for group={}", group);
     }
 
-    // ── Low-level senders ─────────────────────────────────────────────────────
 
     public void sendText(String chatId, String text, Integer replyToMessageId) {
         if (text == null || text.isBlank()) return;

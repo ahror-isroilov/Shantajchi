@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
 import org.telegram.telegrambots.meta.api.methods.send.SendVideo;
+import org.telegram.telegrambots.meta.api.methods.send.SendVoice;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.media.MediaGroup;
@@ -21,14 +22,12 @@ import java.util.regex.Pattern;
  * Two entry points:
  *
  *  1. sendMediaIfPresent(chatId, rawReply)
- *     — parses a [ST:group] or [GIF:group] tag from Gemini's raw text,
- *       resolves a random file ID from MediaStore, and sends it.
- *       Used by BotResponseService after every Gemini call.
+ *     — parses a [ST:group], [GIF:group], or [VOICE:group] tag from Gemini's
+ *       raw text, resolves a random file ID from MediaStore, and sends it.
  *
  *  2. sendFileId(chatId, type, fileId, group)
- *     — sends a pre-resolved file ID directly, skipping tag parsing.
- *       Used by BotResponseService.sendMediaOnly() where DecisionEngine
- *       already resolved the group and MediaStore already resolved the ID.
+ *     — sends a pre-resolved file ID directly, no tag parsing needed.
+ *       Used by BotResponseService.sendMediaOnly().
  */
 @Slf4j
 @Service
@@ -36,10 +35,11 @@ import java.util.regex.Pattern;
 public class MediaSenderService {
 
     private final TelegramClient telegramClient;
-    private final MediaStore mediaStore;
+    private final MediaStore     mediaStore;
 
     private static final Pattern TAG_PATTERN =
-            Pattern.compile("\\[(ST|GIF):([a-zA-Z0-9_]+)]");
+            Pattern.compile("\\[(ST|GIF|VOICE):([a-zA-Z0-9_]+)]");
+
 
     /** Strips any trailing media tag and returns clean text. Empty string if tag-only. */
     public String extractCleanText(String rawReply) {
@@ -50,7 +50,7 @@ public class MediaSenderService {
 
     /**
      * Scans rawReply for a media tag. Resolves a random file ID from MediaStore
-     * and sends the sticker or GIF. No-op if no tag or unrecognised group.
+     * and sends it. No-op if no tag or unrecognised group.
      */
     public void sendMediaIfPresent(String chatId, String rawReply) {
         if (rawReply == null) return;
@@ -58,7 +58,7 @@ public class MediaSenderService {
         Matcher matcher = TAG_PATTERN.matcher(rawReply);
         if (!matcher.find()) return;
 
-        MediaType type  = parseType(matcher.group(1));
+        MediaType  type  = parseType(matcher.group(1));
         MediaGroup group = parseGroup(matcher.group(2));
 
         if (type == null || group == null) {
@@ -89,10 +89,12 @@ public class MediaSenderService {
 
     private void dispatch(String chatId, MediaType type, String fileId, MediaGroup group) {
         switch (type) {
-            case ST  -> sendSticker(chatId, fileId, group);
-            case GIF -> sendGif(chatId, fileId, group);
+            case ST    -> sendSticker(chatId, fileId, group);
+            case GIF   -> sendGif(chatId, fileId, group);
+            case VOICE -> sendVoice(chatId, fileId, group);
         }
     }
+
 
     private void sendSticker(String chatId, String fileId, MediaGroup group) {
         try {
@@ -115,6 +117,18 @@ public class MediaSenderService {
             log.debug("[MediaSender] GIF [GIF:{}] → {}", group, chatId);
         } catch (Exception e) {
             log.error("[MediaSender] Failed GIF [GIF:{}]: {}", group, e.getMessage());
+        }
+    }
+
+    private void sendVoice(String chatId, String fileId, MediaGroup group) {
+        try {
+            telegramClient.execute(SendVoice.builder()
+                    .chatId(chatId)
+                    .voice(new InputFile(fileId))
+                    .build());
+            log.debug("[MediaSender] Voice [VOICE:{}] → {}", group, chatId);
+        } catch (Exception e) {
+            log.error("[MediaSender] Failed voice [VOICE:{}]: {}", group, e.getMessage());
         }
     }
 

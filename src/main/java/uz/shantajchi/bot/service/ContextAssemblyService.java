@@ -141,7 +141,7 @@ public class ContextAssemblyService {
                     [MEDIA HINT]
                     The chat is heated right now. If your reply is a roast or you're \
                     calling someone out, a sticker can land harder than words. \
-                    Good fits: [ST:roast] [ST:clown] [ST:award] [GIF:wtf] [GIF:lmao]
+                    Good fits: [ST:roast] [ST:clown] [ST:award] [GIF:wtf] [GIF:lmao] [VOICE:roast] [VOICE:clown]
                     Optional — only use it if it genuinely fits. One tag, end of reply.
                     [END MEDIA HINT]""";
         }
@@ -152,7 +152,7 @@ public class ContextAssemblyService {
                     [MEDIA HINT]
                     The group is completely silent. Dropping a GIF or sticker out of \
                     nowhere with no text can be funnier than anything you could write. \
-                    Good fits: [GIF:awkward] [GIF:weird] [ST:npc] [ST:sad]
+                    Good fits: [GIF:awkward] [GIF:weird] [ST:npc] [ST:sad] [VOICE:awkward] [VOICE:weird]
                     Optional — only if it feels right. Or just send text. One tag max.
                     [END MEDIA HINT]""";
         }
@@ -161,7 +161,7 @@ public class ContextAssemblyService {
             if (roll > 0.25) return null;
             return """
                     [MEDIA HINT]
-                    You can end your reply with a sticker or GIF if the moment calls \
+                    You can end your reply with a voice or sticker or GIF if the moment calls \
                     for it — or send just a sticker with no text at all. \
                     Use whatever group fits the vibe. One tag, end of reply.
                     [END MEDIA HINT]""";
@@ -170,8 +170,8 @@ public class ContextAssemblyService {
         if (roll > 0.20) return null;
         return """
                 [MEDIA HINT]
-                If your reply is short enough that a sticker would say the rest, \
-                add one at the end — or reply with only a sticker and no text. \
+                If your reply is short enough that a voice would say the rest, \
+                add one at the end — or reply with only a voice or sticker and no text. \
                 Use whatever group fits. One tag max, always last.
                 [END MEDIA HINT]""";
     }
