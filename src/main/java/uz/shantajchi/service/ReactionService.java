@@ -26,20 +26,20 @@ public class ReactionService {
     private final TelegramClient telegramClient;
 
     private static final List<String> REACTION_POOL = List.of(
-            "?",   // laughing hard
-            "?",   // fire / this is good
-            "?",   // stone face / unimpressed
-            "?",   // dead from laughter / dark
-            "?",   // calling someone a clown
-            "?",   // watching / intrigued
-            "?",   // deadpan
-            "?",   // respect / chill
-            "?",   // mischievous
-            "?",   // salute / noted
-            "?",   // facepalm
-            "?",   // eye roll
-            "?",   // unbothered
-            "?"    // bored / yawn
+            "🤣",   // laughing hard
+            "🔥",   // fire / this is good
+            "🗿",   // stone face / unimpressed
+            "💀",   // dead from laughter / dark
+            "🤡",   // calling someone a clown
+            "👀",   // watching / intrigued
+            "😐",   // deadpan
+            "🤙",   // respect / chill
+            "😈",   // mischievous
+            "🫡",   // salute / noted
+            "🤦",   // facepalm
+            "🙄",   // eye roll
+            "💅",   // unbothered
+            "🥱"    // bored / yawn
     );
 
     /**
