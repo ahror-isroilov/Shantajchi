@@ -68,8 +68,6 @@ INSERT INTO media_items (type, grp, file_id, description) VALUES
 ('ST', 'npc',     'CAACAgQAAxkBAAEC6sppsdA_jXGP1tmcw_-j75YJL-0vQwACHBIAAkM4-FKTphrmy4fERjoE', 'Toast / npc'),
 ('ST', 'npc',     'CAACAgUAAxkBAAEC6s5psdDSSdHKk1SrfqQ2qKpjW9nSawACmQEAArj4uVSF29Y5iFK__DoE', 'What'),
 
-('ST', 'sad',     'CAACAgIAAxkBAAEC6oppsWecJdZdiENrFMmquTP6RvAQ9wACiAADyBxfFaBOJQUfFU8tOgQ', 'Sad cat'),
-
 
 ('GIF', 'awkward',     'CgACAgIAAxkBAAEC6qJpsWf9oCxnosobo2ksenisjxn6owACHRQAArExwErBsTA4GB40dzoE', 'Awkward silence'),
 ('GIF', 'wtf',         'CgACAgQAAxkBAAEC6qZpsWgipKKnS0R7_hRkmsYFKmJFlgACggMAAmy0EVDUvwnU09mlkzoE', 'WTF reaction'),
