@@ -29,26 +29,12 @@ public class BotMoodService {
             MOOD_NEUTRAL, MOOD_AMUSED, MOOD_ENGAGED, MOOD_BORED, MOOD_ANNOYED, MOOD_TIRED
     );
 
-    /**
-     * Returns current mood for a group.
-     * Falls back to a safe default if the row somehow doesn't exist yet.
-     */
     @Transactional(readOnly = true)
     public BotMood getMood(Long groupId) {
-        return botMoodRepository.findById(groupId)
+        return botMoodRepository.findByGroupGroupId(groupId)
                 .orElseGet(() -> defaultMood(groupId));
     }
 
-    /**
-     * Formats the current mood as a prompt injection block for ContextAssemblyService.
-     * <p>
-     * Example output:
-     * [BOT CURRENT STATE]
-     * Mood: bored
-     * Energy: 25/100
-     * Note: Chat has been quiet for hours, nothing interesting happening.
-     * [END BOT STATE]
-     */
     @Transactional(readOnly = true)
     public String buildMoodBlock(Long groupId) {
         BotMood mood = getMood(groupId);
@@ -66,25 +52,19 @@ public class BotMoodService {
                 """.formatted(mood.getMood(), mood.getEnergy(), energyDescription, reasonLine);
     }
 
-    /**
-     * Updates the bot mood for a group.
-     * Validates mood string — falls back to neutral if invalid.
-     *
-     * @param groupId  Telegram group ID
-     * @param mood     one of: neutral amused engaged bored annoyed tired
-     * @param energy   0-100
-     * @param reason   short explanation of why mood changed
-     */
     @Transactional
     public void updateMood(Long groupId, String mood, int energy, String reason) {
         String safeMood = VALID_MOODS.contains(mood) ? mood : MOOD_NEUTRAL;
-        int safeEnergy  = Math.max(0, Math.min(100, energy));
+        int safeEnergy = Math.max(0, Math.min(100, energy));
 
-        BotMood entity = botMoodRepository.findById(groupId)
+        BotMood entity = botMoodRepository.findByGroupGroupId(groupId)
                 .orElseGet(() -> {
-                    Group group = groupRepository.getReferenceById(groupId);
+                    Group group = groupRepository.findByGroupId(groupId)
+                            .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
                     return BotMood.builder()
                             .group(group)
+                            .mood(MOOD_NEUTRAL)
+                            .energy((short) 60)
                             .build();
                 });
 
@@ -98,11 +78,6 @@ public class BotMoodService {
                 groupId, safeMood, safeEnergy, reason);
     }
 
-    /**
-     * Decays energy slightly over time — called by MoodUpdateService
-     * even when there's nothing interesting to update mood for.
-     * Prevents the bot from staying permanently high-energy.
-     */
     @Transactional
     public void decayEnergy(Long groupId, int decayAmount) {
         BotMood mood = getMood(groupId);
@@ -119,14 +94,13 @@ public class BotMoodService {
     }
 
     private BotMood defaultMood(Long groupId) {
-        Group group = groupRepository.getReferenceById(groupId);
-        return BotMood.builder()
-                .group(group)
-                .mood(MOOD_NEUTRAL)
-                .energy((short) 60)
-                .reason("Default state.")
-                .updatedAt(OffsetDateTime.now())
-                .build();
+        // Return an in-memory default — not persisted, just for safe fallback
+        BotMood fallback = new BotMood();
+        fallback.setMood(MOOD_NEUTRAL);
+        fallback.setEnergy((short) 60);
+        fallback.setReason("Default state.");
+        fallback.setUpdatedAt(OffsetDateTime.now());
+        return fallback;
     }
 
     private String describeEnergy(int energy) {
@@ -136,5 +110,4 @@ public class BotMoodService {
         if (energy >= 20) return "tired";
         return "almost checked out";
     }
-
 }

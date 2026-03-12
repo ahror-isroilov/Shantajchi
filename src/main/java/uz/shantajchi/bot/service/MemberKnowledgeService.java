@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.bot.MemberProfile;
 import uz.shantajchi.bot.MemberProfileId;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
+import uz.shantajchi.group.Group;
 import uz.shantajchi.group.GroupLore;
 import uz.shantajchi.group.GroupLoreId;
 import uz.shantajchi.group.repository.GroupLoreRepository;
@@ -51,12 +52,16 @@ public class MemberKnowledgeService {
     @Transactional
     public void upsertMember(Long groupId, Long userId, String name,
                              String traits, String botAttitude) {
-        MemberProfileId id = new MemberProfileId(groupId, userId);
+        // Look up by Telegram group_id (not surrogate id)
+        Group group = groupRepository.findByGroupId(groupId)
+                .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
+
+        MemberProfileId id = new MemberProfileId(group.getId(), userId);
         MemberProfile profile = memberProfileRepository.findById(id)
                 .orElseGet(() -> {
                     MemberProfile p = new MemberProfile();
                     p.setId(id);
-                    p.setGroup(groupRepository.getReferenceById(groupId));
+                    p.setGroup(group);
                     p.setBotAttitude("neutral");
                     p.setLastUpdated(OffsetDateTime.now());
                     return p;
@@ -89,12 +94,15 @@ public class MemberKnowledgeService {
 
     @Transactional
     public void upsertLore(Long groupId, String key, String summary) {
-        GroupLoreId id = new GroupLoreId(groupId, key);
+        Group group = groupRepository.findByGroupId(groupId)
+                .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
+
+        GroupLoreId id = new GroupLoreId(group.getId(), key);
         GroupLore lore = groupLoreRepository.findById(id)
                 .orElseGet(() -> {
                     GroupLore l = new GroupLore();
                     l.setId(id);
-                    l.setGroup(groupRepository.getReferenceById(groupId));
+                    l.setGroup(group);
                     l.setLastUpdated(OffsetDateTime.now());
                     return l;
                 });
