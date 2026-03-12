@@ -2,8 +2,6 @@ package uz.shantajchi.group;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.jspecify.annotations.Nullable;
-import org.springframework.data.domain.Persistable;
 
 import java.time.OffsetDateTime;
 
@@ -14,9 +12,12 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Group implements Persistable<Long> {
+public class Group {
     @Id
-    @Column(name = "group_id")
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "group_id", nullable = false, unique = true)
     private Long groupId;
 
     @Column(name = "owner_id", nullable = false)
@@ -36,24 +37,4 @@ public class Group implements Persistable<Long> {
 
     @Column(name = "last_active_at")
     private OffsetDateTime lastActiveAt;
-
-    @Transient
-    @Builder.Default
-    private boolean isNew = true;
-
-
-    @Override
-    public @Nullable Long getId() {
-        return groupId;
-    }
-
-    @Override
-    public boolean isNew() {
-        return isNew;
-    }
-
-    @PostLoad
-    void markNotNew() {
-        this.isNew = false;
-    }
 }
