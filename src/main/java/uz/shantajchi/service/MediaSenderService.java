@@ -129,9 +129,9 @@ public class MediaSenderService {
 
     private void sendAnimation(String chatId, String fileId, String tag) {
         try {
-            SendDocument method = SendDocument.builder()
+            SendAnimation method = SendAnimation.builder()
                     .chatId(String.valueOf(chatId))
-                    .document(new InputFile(fileId))
+                    .animation(new InputFile(fileId))
                     .build();
             telegramSender.execute(method);
             log.debug("[Media] Sent GIF {} to chatId={}", tag, chatId);
