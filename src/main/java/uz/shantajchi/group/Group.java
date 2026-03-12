@@ -1,10 +1,9 @@
 package uz.shantajchi.group;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.*;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Persistable;
 
 import java.time.OffsetDateTime;
 
@@ -15,7 +14,7 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Group {
+public class Group implements Persistable<Long> {
     @Id
     @Column(name = "group_id")
     private Long groupId;
@@ -37,4 +36,24 @@ public class Group {
 
     @Column(name = "last_active_at")
     private OffsetDateTime lastActiveAt;
+
+    @Transient
+    @Builder.Default
+    private boolean isNew = true;
+
+
+    @Override
+    public @Nullable Long getId() {
+        return groupId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    void markNotNew() {
+        this.isNew = false;
+    }
 }

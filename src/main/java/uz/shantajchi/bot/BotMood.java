@@ -2,14 +2,20 @@ package uz.shantajchi.bot;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.Persistable;
 import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "bot_mood")
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
-public class BotMood {
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class BotMood implements Persistable<Long> {
     @Id
     @Column(name = "group_id")
     private Long groupId;
@@ -35,4 +41,19 @@ public class BotMood {
     public void onUpdate() {
         updatedAt = OffsetDateTime.now();
     }
+
+    @Override
+    public @Nullable Long getId() {
+        return groupId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @Transient
+    @Builder.Default
+    private boolean isNew = true;
+
 }
