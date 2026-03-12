@@ -1,4 +1,5 @@
 package uz.shantajchi.group;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -12,7 +13,6 @@ import uz.shantajchi.group.repository.GroupRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.dao.DataIntegrityViolationException;
 
 @Slf4j
 @Service
@@ -26,8 +26,8 @@ public class GroupService {
      * Bot was added to a group. Registers it if new, reactivates if returning.
      * Also creates default group_config and bot_mood rows.
      *
-     * @param chat     the Telegram Chat object from the update
-     * @param addedBy  user ID of whoever added the bot
+     * @param chat    the Telegram Chat object from the update
+     * @param addedBy user ID of whoever added the bot
      */
     @Transactional
     public void onBotAdded(Chat chat, Long addedBy) {
@@ -45,41 +45,35 @@ public class GroupService {
             log.info("[GroupService] Reactivated group {} ({})", groupId, title);
             return;
         }
+        Group group = Group.builder()
+                .groupId(groupId)
+                .ownerId(addedBy)
+                .title(title)
+                .language("uz")
+                .active(true)
+                .addedAt(OffsetDateTime.now())
+                .lastActiveAt(OffsetDateTime.now())
+                .build();
+        groupRepository.saveAndFlush(group);
 
-        try {
-            Group group = Group.builder()
-                    .groupId(groupId)
-                    .ownerId(addedBy)
-                    .title(title)
-                    .language("uz")
-                    .active(true)
-                    .addedAt(OffsetDateTime.now())
-                    .lastActiveAt(OffsetDateTime.now())
-                    .build();
-            groupRepository.saveAndFlush(group);
+        GroupConfig config = GroupConfig.builder()
+                .group(group)
+                .botName("Shantajchi")
+                .baseMood("neutral")
+                .responseRate((short) 50)
+                .build();
+        groupConfigRepository.saveAndFlush(config);
 
-            GroupConfig config = GroupConfig.builder()
-                    .group(group)
-                    .botName("Shantajchi")
-                    .baseMood("neutral")
-                    .responseRate((short) 50)
-                    .build();
-            groupConfigRepository.saveAndFlush(config);
+        BotMood mood = BotMood.builder()
+                .group(group)
+                .mood("neutral")
+                .energy((short) 60)
+                .reason("Just joined the group.")
+                .updatedAt(OffsetDateTime.now())
+                .build();
+        botMoodRepository.save(mood);
 
-            BotMood mood = BotMood.builder()
-                    .group(group)
-                    .mood("neutral")
-                    .energy((short) 60)
-                    .reason("Just joined the group.")
-                    .updatedAt(OffsetDateTime.now())
-                    .build();
-            botMoodRepository.save(mood);
-
-            log.info("[GroupService] Registered new group {} ({}), owner={}", groupId, title, addedBy);
-
-        } catch (DataIntegrityViolationException e) {
-            log.warn("[GroupService] Duplicate insert for group {} ignored (concurrent myChatMember events)", groupId);
-        }
+        log.info("[GroupService] Registered new group {} ({}), owner={}", groupId, title, addedBy);
     }
 
     /**
