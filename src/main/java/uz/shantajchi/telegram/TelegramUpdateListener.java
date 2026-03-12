@@ -25,18 +25,16 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class TelegramUpdateListener {
 
-    private final GroupService groupService;
-    private final OwnerIntentClassifier ownerIntentClassifier;
-    private final DecisionEngine decisionEngine;
-    private final BotResponseService botResponseService;
-    private final ChatContextBuffer contextBuffer;
-    private final ConversationHistoryService historyService;
-    private final ThreadResolver threadResolver;
-    private final MoodUpdateService moodUpdateService;
-    private final KnowledgeUpdateService knowledgeUpdateService;
-    private final MemberKnowledgeService memberKnowledgeService;
-    private final StringRedisTemplate redis;
-    private final MediaPreprocessor mediaPreprocessor;
+    private final GroupService            groupService;
+    private final OwnerIntentClassifier   ownerIntentClassifier;
+    private final DecisionEngine          decisionEngine;
+    private final BotResponseService      botResponseService;
+    private final ChatContextBuffer       contextBuffer;
+    private final MoodUpdateService       moodUpdateService;
+    private final KnowledgeUpdateService  knowledgeUpdateService;
+    private final MemberKnowledgeService  memberKnowledgeService;
+    private final StringRedisTemplate     redis;
+    private final MediaPreprocessor       mediaPreprocessor;
 
     @Value("${bot.telegram.username}")
     private String botUsername;
@@ -55,17 +53,17 @@ public class TelegramUpdateListener {
         if (chatId > 0) return;
 
         if (!groupService.isActiveGroup(chatId)) {
-            log.info("[Listener] Unregistered group {} ignoring", chatId);
+            log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
         }
 
-        boolean hasText = msg.hasText();
+        boolean hasText  = msg.hasText();
         boolean hasVoice = msg.hasVoice();
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
 
         String sender = resolveSenderName(msg);
-        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        Long   userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         String chatIdStr = String.valueOf(chatId);
 
         if (userId != null) {
@@ -73,29 +71,28 @@ public class TelegramUpdateListener {
             if (ownerId.isPresent() && ownerId.get().equals(userId)) {
                 boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, msg.getText());
                 if (wasDirective) {
-                    log.info("[Listener] Owner directive saved skipping normal flow");
+                    log.info("[Listener] Owner directive saved — skipping normal flow");
                     return;
                 }
             }
         }
 
         if (hasVoice) {
-            String transcription = mediaPreprocessor.processVoiceSync(msg, sender);
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
             if (transcription == null) {
                 contextBuffer.push(chatIdStr, sender, "[voice message]");
             }
+
         } else if (hasPhoto) {
-            if (msg.getCaption() != null && !msg.getCaption().isBlank()) {
-                contextBuffer.push(chatIdStr, sender, msg.getCaption());
-            }
-            mediaPreprocessor.processImageAsync(msg, sender);
+            mediaPreprocessor.processImageAsync(msg, sender, chatId);
+
         } else {
             contextBuffer.push(chatIdStr, sender, msg.getText());
         }
 
         groupService.touchLastActive(chatId);
         redis.opsForValue().set(
-                contextBuffer.lastMessageKey(String.valueOf(chatId)),
+                contextBuffer.lastMessageKey(chatIdStr),
                 String.valueOf(Instant.now().getEpochSecond())
         );
 
@@ -103,43 +100,47 @@ public class TelegramUpdateListener {
             memberKnowledgeService.upsertMember(chatId, userId, sender, null, null);
         }
 
-        moodUpdateService.maybeUpdate(chatId, String.valueOf(chatId));
-        knowledgeUpdateService.maybeUpdate(
-                chatId, String.valueOf(chatId),
-                userId != null ? userId : 0L, sender);
+        moodUpdateService.maybeUpdate(chatId, chatIdStr);
+        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr, userId != null ? userId : 0L, sender);
 
-        if (hasText && isDirectMention(msg.getText())) {
+        if (hasVoice || hasPhoto) {
+            if (msg.getCaption() == null || msg.getCaption().isBlank()) {
+                decisionEngine.onMessage(chatId, chatIdStr, msg);
+            }
+            return;
+        }
+
+        if (isDirectMention(msg.getText())) {
             botResponseService.handleDirectReply(chatId, msg);
             return;
         }
 
-        if (isReplyToBot(msg) || isPartOfBotThread(chatIdStr, msg)) {
+        if (isReplyToBot(msg)) {
             botResponseService.handleDirectReply(chatId, msg);
             return;
         }
 
-        decisionEngine.onMessage(chatId, String.valueOf(chatId), msg);
+        decisionEngine.onMessage(chatId, chatIdStr, msg);
     }
+
 
     private void handleMyChatMember(ChatMemberUpdated update) {
         ChatMember newStatus = update.getNewChatMember();
-        Chat chat = update.getChat();
-        Long addedBy = update.getFrom() != null ? update.getFrom().getId() : null;
-        String status = newStatus.getStatus();
+        Chat       chat      = update.getChat();
+        Long       addedBy   = update.getFrom() != null ? update.getFrom().getId() : null;
+        String     status    = newStatus.getStatus();
 
         log.info("[Listener] my_chat_member: group={} status={}", chat.getId(), status);
-
         switch (status) {
-            case "member", "administrator" -> {
-                if (addedBy != null) groupService.onBotAdded(chat, addedBy);
-            }
-            case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
+            case "member", "administrator" -> { if (addedBy != null) groupService.onBotAdded(chat, addedBy); }
+            case "left",   "kicked"        -> groupService.onBotRemoved(chat.getId());
             default -> log.debug("[Listener] Unhandled member status: {}", status);
         }
     }
 
+
     private boolean isDirectMention(String text) {
-        return text.contains("@" + botUsername);
+        return text != null && text.contains("@" + botUsername);
     }
 
     private boolean isReplyToBot(Message msg) {
@@ -149,16 +150,10 @@ public class TelegramUpdateListener {
                 && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
-    private boolean isPartOfBotThread(String chatId, Message msg) {
-        if (!msg.isReply() || msg.getReplyToMessage() == null) return false;
-        int threadRoot = threadResolver.resolveThreadRoot(chatId, msg);
-        return historyService.hasHistory(chatId, threadRoot);
-    }
-
     private String resolveSenderName(Message msg) {
         if (msg.getFrom() == null) return "Unknown";
         String first = msg.getFrom().getFirstName();
-        String last = msg.getFrom().getLastName();
+        String last  = msg.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
     }
 }

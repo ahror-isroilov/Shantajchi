@@ -7,89 +7,124 @@ import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.shantajchi.media.MediaGroup;
+import uz.shantajchi.media.MediaStore;
+import uz.shantajchi.media.MediaType;
 
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Handles all outgoing media.
+ *
+ * Two entry points:
+ *
+ *  1. sendMediaIfPresent(chatId, rawReply)
+ *     — parses a [ST:group] or [GIF:group] tag from Gemini's raw text,
+ *       resolves a random file ID from MediaStore, and sends it.
+ *       Used by BotResponseService after every Gemini call.
+ *
+ *  2. sendFileId(chatId, type, fileId, group)
+ *     — sends a pre-resolved file ID directly, skipping tag parsing.
+ *       Used by BotResponseService.sendMediaOnly() where DecisionEngine
+ *       already resolved the group and MediaStore already resolved the ID.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class MediaSenderService {
 
-    private final TelegramClient telegramClient;   // v7: was @Lazy AbsSender
+    private final TelegramClient telegramClient;
+    private final MediaStore mediaStore;
 
-    private static final Pattern MEDIA_TAG_PATTERN =
-            Pattern.compile("\\[(ST|GIF):([A-Z0-9_]+)]");
+    private static final Pattern TAG_PATTERN =
+            Pattern.compile("\\[(ST|GIF):([a-zA-Z0-9_]+)]");
 
-    private static final Map<String, String> MEDIA_FILE_IDS = Map.ofEntries(
-            Map.entry("[ST:SAD_CAT]", "CAACAgIAAxkBAAEC6oppsWecJdZdiENrFMmquTP6RvAQ9wACiAADyBxfFaBOJQUfFU8tOgQ"),
-            Map.entry("[ST:OBAMA_AWARD]", "CAACAgUAAxkBAAEC6o5psWfJrR7-wgbtCNApPm5y5OU-DQACcwEAAk58sFTOgjpr1fimzToE"),
-            Map.entry("[ST:LEGEND]", "CAACAgUAAxkBAAEC6pJpsWfSciynOsjc_Xm4--8YL1s1PAACagIAArmbsVR8qQINlhcFqDoE"),
-            Map.entry("[ST:UGLY_CAT_LEAVE]", "CAACAgUAAxkBAAEC6pZpsWfi5LzG5f3qBQABUrWAyFt8dfAAAk4CAAJaRrFUii32UPb6NKY6BA"),
-            Map.entry("[ST:GENIALNO]", "CAACAgUAAxkBAAEC6pppsWfn6bnVHf6PMvpo112o-T2RSwACKwIAAjaouVQzn66F_PY92ToE"),
-            Map.entry("[ST:AURA_CAT]", "CAACAgUAAxkBAAEC6p5psWfrO93pbr63b93eSiwD4SFpmwACBAIAAq7UuVRtCcD5nwsXYToE"),
-            Map.entry("[ST:MALADES]", "CAACAgIAAxkBAAEC6q5psWhMrJlN5l4PdMenajEi4szQdwACaFYAApGB8UkloBK6_92ejDoE"),
-            Map.entry("[ST:PSHNH]", "CAACAgIAAxkBAAEC6rJpsWhODJBJWAVJzl0tjDKtYQb1MgACwjcAAkcXyUq6-pxYkf7TsDoE"),
-            Map.entry("[ST:MUTALIB_HITLER]", "CAACAgIAAxkBAAEC6rZpsWhVr2I_XufcRyY4j9tNn1LREQAC1I8AAmkRCUgdeogG74syyjoE"),
-            Map.entry("[ST:TOAST]", "CAACAgQAAxkBAAEC6sppsdA_jXGP1tmcw_-j75YJL-0vQwACHBIAAkM4-FKTphrmy4fERjoE"),
-            Map.entry("[ST:WHAT]", "CAACAgUAAxkBAAEC6s5psdDSSdHKk1SrfqQ2qKpjW9nSawACmQEAArj4uVSF29Y5iFK__DoE"),
-            Map.entry("[ST:LAUGHING]", "CAACAgUAAxkBAAEC6tJpsdEeuTyDYK8-MRw7NsnoggtwYQACBAIAAhzWsVSRMYPolFratzoE"),
-            Map.entry("[ST:PRAYING]", "CAACAgIAAxkBAAEC6tZpsdFqa1cgM_ZNtwIlu6ayPfyHEwACtj8AAuxd4UjuHpMRIrrcuToE"),
-            Map.entry("[ST:NOWAY]", "CAACAgIAAxkBAAEC6tppsdG6IagAAXHamKCZ0HHfjCy8EOQAAreBAAKmxflJ4rQ6ASVZYOw6BA"),
-            Map.entry("[ST:HARSH]", "CAACAgIAAxkBAAEC6t5psdHd548x-5bASYVg7zvsVe-6mgACHIEAAqV3mUgdbnWcUh0nizoE"),
-            Map.entry("[ST:RUDE]", "CAACAgQAAxkBAAEC6uJpsdIMtpNj_zlwHghjGaolj2avDwACPRgAAqbxcR4rMdfdRxI9ODoE"),
-            Map.entry("[GIF:AWKWARD]", "CgACAgIAAxkBAAEC6qJpsWf9oCxnosobo2ksenisjxn6owACHRQAArExwErBsTA4GB40dzoE"),
-            Map.entry("[GIF:WTF]", "CgACAgQAAxkBAAEC6qZpsWgipKKnS0R7_hRkmsYFKmJFlgACggMAAmy0EVDUvwnU09mlkzoE"),
-            Map.entry("[GIF:MIRZIYOYEV]", "CgACAgIAAxkBAAEC6qppsWgtBNKRQWvAzHDrcprW6Bb1MAAC6hIAAt9PSEsg1vre-Mgi4DoE"),
-            Map.entry("[GIF:TUF_TUF]", "CgACAgIAAxkBAAEC6uZpsdIn1Uj1bi4lYquYU_IML-EWlwACBwEAApvtkUtVJonjCmD1IjoE"),
-            Map.entry("[GIF:STRANGE]", "CgACAgIAAxkBAAEC6uppsdKGOXFyJpUR-Zzxr3PRahWMtwACsxgAAqSOYEuH5WovzQEpAAE6BA"),
-            Map.entry("[GIF:AGREE]", "CgACAgQAAxkBAAEC6u5psdLD8B3JKw5lGiYYm1XWp7oSUwACTQMAAn8CBFPzOLzzq1qulDoE"),
-            Map.entry("[GIF:EWW]", "CgACAgQAAxkBAAEC6vJpsdLiRtYtDaqOT-O2CtdX3D6SKQACYgUAAiiDjVAY1vm2hfJd0zoE"),
-            Map.entry("[GIF:CRITICIZE]", "CgACAgIAAxkBAAEC6vZpsdMjMWBrnXM-m_oUgUWS6cRfsQACuyAAAgQleEofkp6IdeawXjoE")
-    );
-
-    public String extractCleanText(String rawText) {
-        return MEDIA_TAG_PATTERN.matcher(rawText).replaceAll("").strip();
+    /** Strips any trailing media tag and returns clean text. Empty string if tag-only. */
+    public String extractCleanText(String rawReply) {
+        if (rawReply == null) return "";
+        return TAG_PATTERN.matcher(rawReply).replaceAll("").strip();
     }
 
-    public void sendMediaIfPresent(String chatId, String rawText) {
-        Matcher matcher = MEDIA_TAG_PATTERN.matcher(rawText);
+
+    /**
+     * Scans rawReply for a media tag. Resolves a random file ID from MediaStore
+     * and sends the sticker or GIF. No-op if no tag or unrecognised group.
+     */
+    public void sendMediaIfPresent(String chatId, String rawReply) {
+        if (rawReply == null) return;
+
+        Matcher matcher = TAG_PATTERN.matcher(rawReply);
         if (!matcher.find()) return;
 
-        String fullTag = "[" + matcher.group(1) + ":" + matcher.group(2) + "]";
-        String fileId = MEDIA_FILE_IDS.get(fullTag);
+        MediaType type  = parseType(matcher.group(1));
+        MediaGroup group = parseGroup(matcher.group(2));
 
-        if (fileId == null) {
-            log.warn("[Media] Unknown tag '{}' skipping", fullTag);
+        if (type == null || group == null) {
+            log.warn("[MediaSender] Unknown tag [{}:{}] — skipping",
+                    matcher.group(1), matcher.group(2));
             return;
         }
 
-        if (matcher.group(1).equals("GIF")) sendGif(chatId, fileId, fullTag);
-        else sendSticker(chatId, fileId, fullTag);
+        String fileId = mediaStore.randomFileId(type, group);
+        if (fileId == null) {
+            log.warn("[MediaSender] No active media for {}:{} — skipping", type, group);
+            return;
+        }
+
+        dispatch(chatId, type, fileId, group);
     }
 
-    private void sendSticker(String chatId, String fileId, String tag) {
+
+    /**
+     * Sends a pre-resolved file ID. No tag parsing, no MediaStore lookup.
+     * Called by BotResponseService.sendMediaOnly().
+     */
+    public void sendFileId(String chatId, MediaType type, String fileId, MediaGroup group) {
+        if (fileId == null) return;
+        dispatch(chatId, type, fileId, group);
+    }
+
+
+    private void dispatch(String chatId, MediaType type, String fileId, MediaGroup group) {
+        switch (type) {
+            case ST  -> sendSticker(chatId, fileId, group);
+            case GIF -> sendGif(chatId, fileId, group);
+        }
+    }
+
+    private void sendSticker(String chatId, String fileId, MediaGroup group) {
         try {
             telegramClient.execute(SendSticker.builder()
                     .chatId(chatId)
                     .sticker(new InputFile(fileId))
                     .build());
-            log.debug("[Media] Sent sticker {} to {}", tag, chatId);
+            log.debug("[MediaSender] Sticker [ST:{}] → {}", group, chatId);
         } catch (Exception e) {
-            log.error("[Media] Failed to send sticker {} to {}", tag, chatId, e);
+            log.error("[MediaSender] Failed sticker [ST:{}]: {}", group, e.getMessage());
         }
     }
 
-    private void sendGif(String chatId, String fileId, String tag) {
+    private void sendGif(String chatId, String fileId, MediaGroup group) {
         try {
             telegramClient.execute(SendAnimation.builder()
                     .chatId(chatId)
                     .animation(new InputFile(fileId))
                     .build());
-            log.debug("[Media] Sent GIF {} to {}", tag, chatId);
+            log.debug("[MediaSender] GIF [GIF:{}] → {}", group, chatId);
         } catch (Exception e) {
-            log.error("[Media] Failed to send GIF {} to {}", tag, chatId, e);
+            log.error("[MediaSender] Failed GIF [GIF:{}]: {}", group, e.getMessage());
         }
+    }
+
+
+    private MediaType parseType(String raw) {
+        try   { return MediaType.valueOf(raw.toUpperCase()); }
+        catch (IllegalArgumentException e) { return null; }
+    }
+
+    private MediaGroup parseGroup(String raw) {
+        try   { return MediaGroup.valueOf(raw.toLowerCase()); }
+        catch (IllegalArgumentException e) { return null; }
     }
 }

@@ -9,16 +9,17 @@ import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @Service
 public class ContextAssemblyService {
 
-    private final String systemPrompt;
-    private final OwnerDirectiveService directiveService;
-    private final BotMoodService botMoodService;
+    private final String                 systemPrompt;
+    private final OwnerDirectiveService  directiveService;
+    private final BotMoodService         botMoodService;
     private final MemberKnowledgeService memberKnowledgeService;
-    private final ChatContextBuffer contextBuffer;
+    private final ChatContextBuffer      contextBuffer;
 
     public ContextAssemblyService(
             @Qualifier("systemPrompt") String systemPrompt,
@@ -27,11 +28,11 @@ public class ContextAssemblyService {
             MemberKnowledgeService memberKnowledgeService,
             ChatContextBuffer contextBuffer
     ) {
-        this.systemPrompt = systemPrompt;
-        this.directiveService = directiveService;
-        this.botMoodService = botMoodService;
+        this.systemPrompt          = systemPrompt;
+        this.directiveService      = directiveService;
+        this.botMoodService        = botMoodService;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.contextBuffer = contextBuffer;
+        this.contextBuffer         = contextBuffer;
     }
 
     @Transactional(readOnly = true)
@@ -47,7 +48,7 @@ public class ContextAssemblyService {
     private String assemble(Long groupId, String chatId, TriggerReason reason) {
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. Static personality
+        // 1. Static personality (includes media tag format + group list)
         sj.add(systemPrompt);
 
         // 2. Owner directives
@@ -80,11 +81,17 @@ public class ContextAssemblyService {
             sj.add(buildTaskInstruction(reason));
         }
 
+        // 8. Contextual media nudge — injected dynamically based on situation
+        String mediaNudge = buildMediaNudge(reason);
+        if (mediaNudge != null) sj.add(mediaNudge);
+
         String result = sj.toString();
         log.debug("[Context] Assembled {} chars for group={} path={}",
                 result.length(), groupId, reason == null ? "reply" : "proactive");
         return result;
     }
+
+    // ── Task instructions ─────────────────────────────────────────────────────
 
     private String buildTaskInstruction(TriggerReason reason) {
         String instruction = switch (reason) {
@@ -111,5 +118,61 @@ public class ContextAssemblyService {
         };
 
         return "[TASK — what to do right now]\n" + instruction + "\n[END TASK]";
+    }
+
+
+    /**
+     * Returns a short situational hint telling Gemini which media group fits
+     * the current moment — or null (no nudge) ~40% of the time so media stays rare.
+     *
+     * Rules:
+     * - Proactive drama → push spicy groups (roast, clown, wtf)
+     * - Proactive silence → push ambient groups (awkward, weird, npc)
+     * - Proactive counter → small random chance, any group
+     * - Direct reply → small random chance, any group
+     * - Never tells Gemini to "always" add media — phrased as an option
+     */
+    private String buildMediaNudge(TriggerReason reason) {
+        double roll = ThreadLocalRandom.current().nextDouble();
+
+        if (reason == TriggerReason.DRAMA_HEAT) {
+            if (roll > 0.70) return null;
+            return """
+                    [MEDIA HINT]
+                    The chat is heated right now. If your reply is a roast or you're \
+                    calling someone out, a sticker can land harder than words. \
+                    Good fits: [ST:roast] [ST:clown] [ST:award] [GIF:wtf] [GIF:lmao]
+                    Optional — only use it if it genuinely fits. One tag, end of reply.
+                    [END MEDIA HINT]""";
+        }
+
+        if (reason == TriggerReason.SILENCE_WAKER) {
+            if (roll > 0.50) return null;
+            return """
+                    [MEDIA HINT]
+                    The group is completely silent. Dropping a GIF or sticker out of \
+                    nowhere with no text can be funnier than anything you could write. \
+                    Good fits: [GIF:awkward] [GIF:weird] [ST:npc] [ST:sad]
+                    Optional — only if it feels right. Or just send text. One tag max.
+                    [END MEDIA HINT]""";
+        }
+
+        if (reason == TriggerReason.MESSAGE_COUNTER) {
+            if (roll > 0.25) return null;
+            return """
+                    [MEDIA HINT]
+                    You can end your reply with a sticker or GIF if the moment calls \
+                    for it — or send just a sticker with no text at all. \
+                    Use whatever group fits the vibe. One tag, end of reply.
+                    [END MEDIA HINT]""";
+        }
+
+        if (roll > 0.20) return null;
+        return """
+                [MEDIA HINT]
+                If your reply is short enough that a sticker would say the rest, \
+                add one at the end — or reply with only a sticker and no text. \
+                Use whatever group fits. One tag max, always last.
+                [END MEDIA HINT]""";
     }
 }

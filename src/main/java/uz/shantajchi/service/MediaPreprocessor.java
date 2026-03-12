@@ -26,8 +26,10 @@ import java.util.List;
  * Voice  -> sync  (blocks update handler — ensures context is ready for decision)
  * Images -> async (fire-and-forget virtual thread — context arrives shortly after)
  * <p>
- * Both push a formatted text entry into ChatContextBuffer so the rest of the
- * pipeline (DecisionEngine, GeminiService) stays completely unaware of media.
+ * Caption behaviour:
+ * If the message has a caption, the media description is enriched with it
+ * and a direct Gemini reply is triggered immediately via BotResponseService.
+ * Without a caption the result is just buffered — DecisionEngine decides later.
  * <p>
  * Model: gemini-2.5-flash-lite — cheapest multimodal model, sufficient for
  * transcription and brief image descriptions.
@@ -35,9 +37,11 @@ import java.util.List;
 @Slf4j
 @Service
 public class MediaPreprocessor {
+
     private final Client geminiClient;
     private final TelegramClient telegramClient;
     private final ChatContextBuffer contextBuffer;
+    private final BotResponseService botResponseService;
 
     @Value("${bot.telegram.token}")
     private String botToken;
@@ -45,23 +49,29 @@ public class MediaPreprocessor {
     private static final String LITE_MODEL = "gemini-2.5-flash-lite";
     private static final int MAX_BYTES = 19 * 1024 * 1024;
 
-    public MediaPreprocessor(Client geminiClient, TelegramClient telegramClient, ChatContextBuffer contextBuffer) {
+    public MediaPreprocessor(Client geminiClient,
+                             TelegramClient telegramClient,
+                             ChatContextBuffer contextBuffer,
+                             BotResponseService botResponseService) {
         this.geminiClient = geminiClient;
         this.telegramClient = telegramClient;
         this.contextBuffer = contextBuffer;
+        this.botResponseService = botResponseService;
     }
 
     /**
-     * Transcribes a Telegram voice message and pushes it to the context buffer.
-     * SYNC — caller blocks until transcription is done or times out.
+     * Transcribes a voice message and pushes it to the context buffer.
+     * If the message has a caption, also triggers a direct Gemini reply.
+     * SYNC — caller blocks until transcription is done.
      *
      * @return transcribed text, or null on failure
      */
-    public String processVoiceSync(Message msg, String senderName) {
+    public String processVoiceSync(Message msg, String senderName, Long groupId) {
         Voice voice = msg.getVoice();
         if (voice == null) return null;
 
         String chatId = msg.getChatId().toString();
+        String caption = msg.getCaption();
 
         try {
             byte[] audioBytes = downloadFile(voice.getFileId());
@@ -70,7 +80,7 @@ public class MediaPreprocessor {
             log.debug("[Media] Transcribing voice from {} ({} bytes)", senderName, audioBytes.length);
 
             Content content = Content.fromParts(
-                    Part.fromText(transcribePrompt()),
+                    Part.fromText(transcribePrompt(caption)),
                     Part.fromBytes(audioBytes, "audio/ogg")
             );
 
@@ -79,10 +89,22 @@ public class MediaPreprocessor {
 
             String transcription = response.text();
             if (transcription == null || transcription.isBlank()) return null;
-
             transcription = transcription.strip();
-            contextBuffer.push(chatId, senderName, "[voice] " + transcription);
-            log.info("[Media] Voice transcribed for {}: {}", senderName, truncate(transcription, 80));
+
+            // Build context entry — include caption so history is self-contained
+            String contextEntry = caption != null && !caption.isBlank()
+                    ? "[voice + caption: \"" + caption + "\"] " + transcription
+                    : "[voice] " + transcription;
+
+            contextBuffer.push(chatId, senderName, contextEntry);
+            log.info("[Media] Voice processed for {}: {}", senderName, truncate(transcription, 80));
+
+            // Caption = user is asking/saying something about the voice — reply directly
+            if (caption != null && !caption.isBlank()) {
+                String userMessage = "\"" + caption + "\" [voice said: " + transcription + "]";
+                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage);
+            }
+
             return transcription;
 
         } catch (Exception e) {
@@ -91,18 +113,20 @@ public class MediaPreprocessor {
         }
     }
 
+
     /**
-     * Describes a Telegram photo and pushes it to the context buffer.
-     * ASYNC — runs on virtual thread, returns immediately to caller.
+     * Describes a photo and pushes it to the context buffer.
+     * If the message has a caption, also triggers a direct Gemini reply.
+     * ASYNC — returns immediately to caller.
      */
     @Async("botBackgroundExecutor")
-    public void processImageAsync(Message msg, String senderName) {
+    public void processImageAsync(Message msg, String senderName, Long groupId) {
         List<PhotoSize> photos = msg.getPhoto();
         if (photos == null || photos.isEmpty()) return;
 
         String chatId = msg.getChatId().toString();
+        String caption = msg.getCaption();
 
-        // Telegram sends multiple resolutions — pick the largest for best description
         PhotoSize best = photos.stream()
                 .max(Comparator.comparingInt(PhotoSize::getFileSize))
                 .orElse(photos.get(photos.size() - 1));
@@ -114,7 +138,7 @@ public class MediaPreprocessor {
             log.debug("[Media] Describing image from {} ({} bytes)", senderName, imageBytes.length);
 
             Content content = Content.fromParts(
-                    Part.fromText(describePrompt()),
+                    Part.fromText(describePrompt(caption)),
                     Part.fromBytes(imageBytes, "image/jpeg")
             );
 
@@ -123,26 +147,35 @@ public class MediaPreprocessor {
 
             String description = response.text();
             if (description == null || description.isBlank()) return;
-
             description = description.strip();
-            contextBuffer.push(chatId, senderName, "[photo] " + description);
-            log.info("[Media] Image described for {}: {}", senderName, truncate(description, 80));
+
+            String contextEntry = caption != null && !caption.isBlank()
+                    ? "[photo + caption: \"" + caption + "\"] " + description
+                    : "[photo] " + description;
+
+            contextBuffer.push(chatId, senderName, contextEntry);
+            log.info("[Media] Image processed for {}: {}", senderName, truncate(description, 80));
+
+            // Caption = user is saying something about the image — reply directly
+            if (caption != null && !caption.isBlank()) {
+                String userMessage = "\"" + caption + "\" [photo shows: " + description + "]";
+                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage);
+            }
 
         } catch (Exception e) {
             log.warn("[Media] Image description failed for {}: {}", senderName, e.getMessage());
         }
     }
 
+
     private byte[] downloadFile(String fileId) {
         try {
-            // Step 1: resolve file path via Bot API
             org.telegram.telegrambots.meta.api.objects.File tgFile =
                     telegramClient.execute(GetFile.builder().fileId(fileId).build());
 
-            String filePath = tgFile.getFilePath();
-            String url = "https://api.telegram.org/file/bot" + botToken + "/" + filePath;
+            String url = "https://api.telegram.org/file/bot" + botToken
+                    + "/" + tgFile.getFilePath();
 
-            // Step 2: download bytes
             try (InputStream is = URI.create(url).toURL().openStream()) {
                 byte[] bytes = is.readAllBytes();
                 if (bytes.length > MAX_BYTES) {
@@ -151,14 +184,22 @@ public class MediaPreprocessor {
                 }
                 return bytes;
             }
-
         } catch (Exception e) {
             log.warn("[Media] File download failed for fileId={}: {}", fileId, e.getMessage());
             return null;
         }
     }
 
-    private String transcribePrompt() {
+    private String transcribePrompt(String caption) {
+        if (caption != null && !caption.isBlank()) {
+            return """
+                    Transcribe this voice message exactly as spoken.
+                    The language is likely Uzbek or Russian, possibly mixed.
+                    The sender also wrote the caption: "%s"
+                    Output only the transcription — no labels, no explanations.
+                    If the audio is unclear or empty, output: [unclear]
+                    """.formatted(caption);
+        }
         return """
                 Transcribe this voice message exactly as spoken.
                 The language is likely Uzbek or Russian, possibly mixed.
@@ -167,7 +208,15 @@ public class MediaPreprocessor {
                 """;
     }
 
-    private String describePrompt() {
+    private String describePrompt(String caption) {
+        if (caption != null && !caption.isBlank()) {
+            return """
+                    Describe what is shown in this image in 1-2 sentences.
+                    The sender captioned it: "%s"
+                    Note if the caption matches or contradicts what you see.
+                    Be factual and concise. Output only the description.
+                    """.formatted(caption);
+        }
         return """
                 Describe what is shown in this image in 1-2 sentences.
                 Be factual and concise — no opinions, no styling.
