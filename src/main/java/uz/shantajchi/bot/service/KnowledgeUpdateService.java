@@ -47,11 +47,9 @@ public class KnowledgeUpdateService {
      *
      * @param groupId  PostgreSQL group ID (== Telegram chat ID for groups)
      * @param chatId   string form of Telegram chat ID for Redis keys
-     * @param userId   sender's Telegram user ID — used to anchor observations
-     * @param userName sender display name
      */
     @Async("botBackgroundExecutor")
-    public void maybeUpdate(Long groupId, String chatId, Long userId, String userName) {
+    public void maybeUpdate(Long groupId, String chatId) {
         AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
         int count = counter.incrementAndGet();
 

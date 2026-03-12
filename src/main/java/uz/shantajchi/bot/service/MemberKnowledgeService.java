@@ -52,7 +52,6 @@ public class MemberKnowledgeService {
     @Transactional
     public void upsertMember(Long groupId, Long userId, String name,
                              String traits, String botAttitude) {
-        // Look up by Telegram group_id (not surrogate id)
         Group group = groupRepository.findByGroupId(groupId)
                 .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
 
