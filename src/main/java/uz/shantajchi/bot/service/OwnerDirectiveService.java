@@ -34,7 +34,7 @@ public class OwnerDirectiveService {
     public void save(Long groupId, Long ownerId, String rawText,
                      String directive, OffsetDateTime expiresAt) {
 
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findByGroupId(groupId)
                 .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
 
         OwnerDirective entity = OwnerDirective.builder()
