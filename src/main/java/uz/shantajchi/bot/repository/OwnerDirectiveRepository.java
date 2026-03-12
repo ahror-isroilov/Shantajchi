@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.repository;
+﻿package uz.shantajchi.bot.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;

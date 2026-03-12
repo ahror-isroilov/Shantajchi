@@ -1,4 +1,4 @@
-package uz.shantajchi.telegram;
+﻿package uz.shantajchi.telegram;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +55,7 @@ public class TelegramUpdateListener {
         if (chatId > 0) return;
 
         if (!groupService.isActiveGroup(chatId)) {
-            log.info("[Listener] Unregistered group {} — ignoring", chatId);
+            log.info("[Listener] Unregistered group {} вЂ” ignoring", chatId);
             return;
         }
 
@@ -73,7 +73,7 @@ public class TelegramUpdateListener {
             if (ownerId.isPresent() && ownerId.get().equals(userId)) {
                 boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, msg.getText());
                 if (wasDirective) {
-                    log.info("[Listener] Owner directive saved — skipping normal flow");
+                    log.info("[Listener] Owner directive saved вЂ” skipping normal flow");
                     return;
                 }
             }

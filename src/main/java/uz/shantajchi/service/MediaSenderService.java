@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+﻿package uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,7 +61,7 @@ public class MediaSenderService {
         String fileId = MEDIA_FILE_IDS.get(fullTag);
 
         if (fileId == null) {
-            log.warn("[Media] Unknown tag '{}' — skipping", fullTag);
+            log.warn("[Media] Unknown tag '{}' вЂ” skipping", fullTag);
             return;
         }
 

@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+ï»¿package uz.shantajchi.service;
 
 import com.google.genai.Client;
 import com.google.genai.types.Content;
@@ -23,13 +23,13 @@ import java.util.List;
  * Preprocesses voice and image messages into text descriptions
  * before the DecisionEngine evaluates them.
  * <p>
- * Voice  -> sync  (blocks update handler — ensures context is ready for decision)
- * Images -> async (fire-and-forget virtual thread — context arrives shortly after)
+ * Voice  -> sync  (blocks update handler â€” ensures context is ready for decision)
+ * Images -> async (fire-and-forget virtual thread â€” context arrives shortly after)
  * <p>
  * Both push a formatted text entry into ChatContextBuffer so the rest of the
  * pipeline (DecisionEngine, GeminiService) stays completely unaware of media.
  * <p>
- * Model: gemini-2.5-flash-lite — cheapest multimodal model, sufficient for
+ * Model: gemini-2.5-flash-lite â€” cheapest multimodal model, sufficient for
  * transcription and brief image descriptions.
  */
 @Slf4j
@@ -53,7 +53,7 @@ public class MediaPreprocessor {
 
     /**
      * Transcribes a Telegram voice message and pushes it to the context buffer.
-     * SYNC — caller blocks until transcription is done or times out.
+     * SYNC â€” caller blocks until transcription is done or times out.
      *
      * @return transcribed text, or null on failure
      */
@@ -93,7 +93,7 @@ public class MediaPreprocessor {
 
     /**
      * Describes a Telegram photo and pushes it to the context buffer.
-     * ASYNC — runs on virtual thread, returns immediately to caller.
+     * ASYNC â€” runs on virtual thread, returns immediately to caller.
      */
     @Async("botBackgroundExecutor")
     public void processImageAsync(Message msg, String senderName) {
@@ -102,7 +102,7 @@ public class MediaPreprocessor {
 
         String chatId = msg.getChatId().toString();
 
-        // Telegram sends multiple resolutions — pick the largest for best description
+        // Telegram sends multiple resolutions â€” pick the largest for best description
         PhotoSize best = photos.stream()
                 .max(Comparator.comparingInt(PhotoSize::getFileSize))
                 .orElse(photos.get(photos.size() - 1));
@@ -162,7 +162,7 @@ public class MediaPreprocessor {
         return """
                 Transcribe this voice message exactly as spoken.
                 The language is likely Uzbek or Russian, possibly mixed.
-                Output only the transcription — no labels, no explanations.
+                Output only the transcription â€” no labels, no explanations.
                 If the audio is unclear or empty, output: [unclear]
                 """;
     }
@@ -170,12 +170,12 @@ public class MediaPreprocessor {
     private String describePrompt() {
         return """
                 Describe what is shown in this image in 1-2 sentences.
-                Be factual and concise — no opinions, no styling.
+                Be factual and concise â€” no opinions, no styling.
                 Output only the description.
                 """;
     }
 
     private String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max) + "…";
+        return s.length() <= max ? s : s.substring(0, max) + "â€¦";
     }
 }

@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +80,7 @@ public class OwnerDirectiveService {
      * Loads all currently active, non-expired directives for a group
      * and formats them as a prompt block to inject into the system context.
      * <p>
-     * Returns empty string if no active directives — nothing gets injected.
+     * Returns empty string if no active directives â€” nothing gets injected.
      */
     @Transactional(readOnly = true)
     public String buildDirectiveBlock(Long groupId) {
@@ -94,7 +94,7 @@ public class OwnerDirectiveService {
                 .collect(Collectors.joining("\n"));
 
         return """
-                [OWNER INSTRUCTIONS — follow these above all else, they override your default behavior]
+                [OWNER INSTRUCTIONS â€” follow these above all else, they override your default behavior]
                 %s
                 [END OWNER INSTRUCTIONS]
                 """.formatted(lines);

@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -59,10 +59,10 @@ public class ContextAssemblyService {
 
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. Static personality — always first, always present
+        // 1. Static personality â€” always first, always present
         sj.add(systemPrompt);
 
-        // 2. Owner directives — override personality where they conflict
+        // 2. Owner directives â€” override personality where they conflict
         String directives = directiveService.buildDirectiveBlock(groupId);
         if (!directives.isBlank()) sj.add(directives);
 
@@ -78,7 +78,7 @@ public class ContextAssemblyService {
         // 5. Group lore
         if (!knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 6. Recent conversation window — proactive path only
+        // 6. Recent conversation window â€” proactive path only
         if (recentMessages != null && !recentMessages.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
             recentMessages.forEach(m -> conv.append(m).append("\n"));
@@ -86,7 +86,7 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 7. Task instruction — proactive path only
+        // 7. Task instruction â€” proactive path only
         if (reason != null) {
             sj.add(buildTaskInstruction(reason));
         }
@@ -101,7 +101,7 @@ public class ContextAssemblyService {
         String instruction = switch (reason) {
             case DRAMA_HEAT -> """
                     There is a roast or argument heating up in the group. \
-                    This is your moment — jump in hard. \
+                    This is your moment â€” jump in hard. \
                     Pick a side, escalate it, or mock everyone involved equally. \
                     1-2 sentences max. Dark humor welcome. Uzbek street slang.""";
 
@@ -109,11 +109,11 @@ public class ContextAssemblyService {
                     You feel like saying something. \
                     Drop a hot take, react to the last thing said, make an observation, \
                     or just say something random and slightly unhinged. \
-                    1 sentence max. Make it land or make it weird — both are fine.""";
+                    1 sentence max. Make it land or make it weird â€” both are fine.""";
 
             case SILENCE_WAKER -> """
                     The group has been dead silent. You hate silence. \
-                    Wake it up — no greeting, just dive straight into something. \
+                    Wake it up â€” no greeting, just dive straight into something. \
                     Call someone out, ask a chaotic question, say something that will \
                     make at least one person respond out of confusion or annoyance. \
                     Short. Unexpected. No "salom" or any opener.""";
@@ -121,6 +121,6 @@ public class ContextAssemblyService {
             default -> "Say something to the group. Make it count.";
         };
 
-        return "[TASK — what to do right now]\n" + instruction + "\n[END TASK]";
+        return "[TASK â€” what to do right now]\n" + instruction + "\n[END TASK]";
     }
 }

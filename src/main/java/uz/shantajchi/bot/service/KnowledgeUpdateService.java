@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,7 +47,7 @@ public class KnowledgeUpdateService {
      *
      * @param groupId  PostgreSQL group ID (== Telegram chat ID for groups)
      * @param chatId   string form of Telegram chat ID for Redis keys
-     * @param userId   sender's Telegram user ID — used to anchor observations
+     * @param userId   sender's Telegram user ID â€” used to anchor observations
      * @param userName sender display name
      */
     @Async("botBackgroundExecutor")
@@ -63,7 +63,7 @@ public class KnowledgeUpdateService {
 
     private void extractAndPersist(Long groupId, String chatId) {
         try {
-            // Use last 50 msgs for knowledge extraction — wider window than mood
+            // Use last 50 msgs for knowledge extraction â€” wider window than mood
             List<String> messages = contextBuffer.getRecentMessages(chatId, 50);
             if (messages.isEmpty()) return;
 
@@ -124,7 +124,7 @@ public class KnowledgeUpdateService {
                 
                 Extract ONLY things you actually observed in these messages.
                 Omit members or lore you saw nothing new about.
-                Be concise — 1 short sentence per trait, 1 sentence per lore entry.
+                Be concise â€” 1 short sentence per trait, 1 sentence per lore entry.
                 
                 Messages:
                 """);

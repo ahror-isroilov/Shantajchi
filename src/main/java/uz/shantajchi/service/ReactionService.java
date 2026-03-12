@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+ï»¿package uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * Sends emoji reactions to messages via Bot API 7.0+ setMessageReaction.
  * <p>
  * Used by DecisionEngine for REACT_ONLY and REPLY_AND_REACT actions.
- * Reactions are chosen from a curated pool that fits the bot's character —
+ * Reactions are chosen from a curated pool that fits the bot's character â€”
  * no generic thumbs up, only reactions that feel like something Shantajchi
  * would actually press.
  */
@@ -44,7 +44,7 @@ public class ReactionService {
 
     /**
      * Reacts to a message with a random emoji from the pool.
-     * Safe to call fire-and-forget — swallows all exceptions.
+     * Safe to call fire-and-forget ? swallows all exceptions.
      */
     public void reactRandom(String chatId, int messageId) {
         String emoji = REACTION_POOL.get(

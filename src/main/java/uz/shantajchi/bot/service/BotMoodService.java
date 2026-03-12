@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,7 +68,7 @@ public class BotMoodService {
 
     /**
      * Updates the bot mood for a group.
-     * Validates mood string — falls back to neutral if invalid.
+     * Validates mood string â€” falls back to neutral if invalid.
      *
      * @param groupId  Telegram group ID
      * @param mood     one of: neutral amused engaged bored annoyed tired
@@ -100,7 +100,7 @@ public class BotMoodService {
     }
 
     /**
-     * Decays energy slightly over time — called by MoodUpdateService
+     * Decays energy slightly over time â€” called by MoodUpdateService
      * even when there's nothing interesting to update mood for.
      * Prevents the bot from staying permanently high-energy.
      */

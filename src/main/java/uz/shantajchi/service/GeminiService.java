@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+﻿package uz.shantajchi.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Chat;

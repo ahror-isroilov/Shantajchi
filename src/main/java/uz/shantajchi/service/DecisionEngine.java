@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+ο»Ώpackage uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,12 +16,12 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Replaces BotTriggerService. Decides what the bot does for every message:
  *
- *   IGNORE          — say and do nothing
- *   REACT_ONLY      — leave an emoji reaction, no text reply
- *   REPLY_ONLY      — send a text reply, no reaction
- *   REPLY_AND_REACT — both
+ *   IGNORE          β€” say and do nothing
+ *   REACT_ONLY      β€” leave an emoji reaction, no text reply
+ *   REPLY_ONLY      β€” send a text reply, no reaction
+ *   REPLY_AND_REACT β€” both
  *
- * All Redis state is namespaced by chatId — multi-tenant safe.
+ * All Redis state is namespaced by chatId β€” multi-tenant safe.
  * Keys: bot:{chatId}:heat, bot:{chatId}:msg_count, etc.
  */
 @Slf4j
@@ -48,7 +48,7 @@ public class DecisionEngine {
     private static final int    LOW_ENERGY_THRESHOLD = 25;
 
     private static final List<String> HEAT_WORDS = List.of(
-            "bla", "bλÿ", "αλÿ", "sokin", "ahmo", "tentak", "qovoq",
+            "bla", "bΠ»Ρ", "Π±Π»Ρ", "sokin", "ahmo", "tentak", "qovoq",
             "it", "eshak", "jinni", "nomard", "yolg'on",
             "sen nima", "siz nima", "o'zing", "gapirma", "bilmaysan",
             "noto'g'ri", "xato", "yolg'onchi",
@@ -58,7 +58,7 @@ public class DecisionEngine {
     );
 
     private static final Map<String, Integer> HEAT_WEIGHT = new HashMap<>() {{
-        put("blja", 15); put("bλÿ", 15); put("αλÿ", 15);
+        put("blja", 15); put("bΠ»Ρ", 15); put("Π±Π»Ρ", 15);
         put("sokin", 18); put("ahmo", 12); put("tentak", 10);
         put("nomard", 14); put("yolg'onchi", 13);
         put("asadbek", 6); put("mutalib", 6);
@@ -95,7 +95,7 @@ public class DecisionEngine {
     }
 
     /**
-     * Silence waker — called by BotScheduler every 5 minutes per active group.
+     * Silence waker β€” called by BotScheduler every 5 minutes per active group.
      */
     public void onSilenceCheck(Long groupId, String chatId) {
         if (isInCooldown(chatId)) return;

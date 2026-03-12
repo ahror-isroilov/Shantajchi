@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,7 +51,7 @@ public class MemberKnowledgeService {
                 .collect(Collectors.joining("\n"));
 
         return """
-                [GROUP MEMBERS — use this to personalise responses]
+                [GROUP MEMBERS â€” use this to personalise responses]
                 %s
                 [END GROUP MEMBERS]
                 """.formatted(lines);
@@ -83,7 +83,7 @@ public class MemberKnowledgeService {
      * Returns all group lore entries formatted as a prompt injection block.
      *
      * Example output:
-     *   [GROUP LORE — shared history and running jokes]
+     *   [GROUP LORE â€” shared history and running jokes]
      *   - inside_joke: "qovoqbosh" is what they call anyone who loses an argument.
      *   - drama: Asadbek and Matjon had a fight about CS2 ranks that lasted 3 days.
      *   [END GROUP LORE]
@@ -98,7 +98,7 @@ public class MemberKnowledgeService {
                 .collect(Collectors.joining("\n"));
 
         return """
-                [GROUP LORE — shared history and running jokes, use naturally]
+                [GROUP LORE â€” shared history and running jokes, use naturally]
                 %s
                 [END GROUP LORE]
                 """.formatted(lines);

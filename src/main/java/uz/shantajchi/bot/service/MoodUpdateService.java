@@ -1,4 +1,4 @@
-package uz.shantajchi.bot.service;
+ï»¿package uz.shantajchi.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -90,7 +90,7 @@ public class MoodUpdateService {
             botMoodService.updateMood(groupId, newMood, newEnergy, reason);
 
         } catch (Exception e) {
-            log.warn("[MoodUpdate] Evaluation failed for group {} — skipping: {}", groupId, e.getMessage());
+            log.warn("[MoodUpdate] Evaluation failed for group {} â€” skipping: {}", groupId, e.getMessage());
             botMoodService.decayEnergy(groupId, ENERGY_DECAY_PER_CYCLE);
         }
     }
@@ -110,7 +110,7 @@ public class MoodUpdateService {
                 - annoyed: someone being persistently dumb or the conversation going in circles
                 - neutral: normal chat, nothing remarkable
                 - Energy recovers when chat is interesting, decays when it's dull
-                - Don't make big jumps — mood should shift gradually
+                - Don't make big jumps â€” mood should shift gradually
                 
                 Recent messages:
                 """.formatted(currentMood, currentEnergy));

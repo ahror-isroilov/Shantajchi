@@ -1,4 +1,4 @@
-package uz.shantajchi.service;
+﻿package uz.shantajchi.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,11 +18,11 @@ import java.time.Duration;
  * We need to trace the whole chain back to the root to use a single Redis key.
  * <p>
  * SOLUTION:
- * We store a mapping: "thread_root:{chatId}:{msgId}" → rootMsgId in Redis.
+ * We store a mapping: "thread_root:{chatId}:{msgId}" в†’ rootMsgId in Redis.
  * Every time a message arrives in a reply chain, we resolve and store its root.
  * <p>
  * RESULT:
- * All messages in the same reply chain share one threadRootId → one Redis history key.
+ * All messages in the same reply chain share one threadRootId в†’ one Redis history key.
  */
 @Slf4j
 @Component
@@ -36,9 +36,9 @@ public class ThreadResolver {
     /**
      * Returns the thread root message ID for a given Telegram message.
      * <p>
-     * - If the message is NOT a reply → returns the message's own ID
+     * - If the message is NOT a reply в†’ returns the message's own ID
      * (it starts a new thread if the bot responds to it)
-     * - If the message IS a reply → walks the stored mapping to find root
+     * - If the message IS a reply в†’ walks the stored mapping to find root
      *
      * @param chatId Telegram chat ID
      * @param msg    incoming Telegram Message object
@@ -48,7 +48,7 @@ public class ThreadResolver {
         int msgId = msg.getMessageId();
 
         if (!msg.isReply() || msg.getReplyToMessage() == null) {
-            // This message is not a reply — it IS the potential root
+            // This message is not a reply вЂ” it IS the potential root
             return msgId;
         }
 
@@ -61,7 +61,7 @@ public class ThreadResolver {
         if (parentRoot != null) {
             root = Integer.parseInt(parentRoot);
         } else {
-            // Parent not in cache — parent IS the root (oldest known point)
+            // Parent not in cache вЂ” parent IS the root (oldest known point)
             root = parentId;
             // Cache it for future lookups
             redis.opsForValue().set(rootKey(chatId, parentId), String.valueOf(root), TTL);
@@ -70,7 +70,7 @@ public class ThreadResolver {
         // Cache current message's root
         redis.opsForValue().set(rootKey(chatId, msgId), String.valueOf(root), TTL);
 
-        log.debug("[ThreadResolver] msg={} → root={}", msgId, root);
+        log.debug("[ThreadResolver] msg={} в†’ root={}", msgId, root);
         return root;
     }
 

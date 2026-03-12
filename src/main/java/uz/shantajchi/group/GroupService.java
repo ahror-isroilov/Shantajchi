@@ -1,4 +1,4 @@
-package uz.shantajchi.group;
+﻿package uz.shantajchi.group;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -59,7 +59,6 @@ public class GroupService {
             groupRepository.saveAndFlush(group);
 
             GroupConfig config = GroupConfig.builder()
-                    .groupId(groupId)
                     .group(group)
                     .botName("Shantajchi")
                     .baseMood("neutral")
@@ -68,7 +67,6 @@ public class GroupService {
             groupConfigRepository.saveAndFlush(config);
 
             BotMood mood = BotMood.builder()
-                    .groupId(groupId)
                     .group(group)
                     .mood("neutral")
                     .energy((short) 60)
