@@ -55,7 +55,7 @@ public class TelegramUpdateListener {
         if (chatId > 0) return;
 
         if (!groupService.isActiveGroup(chatId)) {
-            log.info("[Listener] Unregistered group {} вЂ” ignoring", chatId);
+            log.info("[Listener] Unregistered group {} ignoring", chatId);
             return;
         }
 
@@ -73,7 +73,7 @@ public class TelegramUpdateListener {
             if (ownerId.isPresent() && ownerId.get().equals(userId)) {
                 boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, msg.getText());
                 if (wasDirective) {
-                    log.info("[Listener] Owner directive saved вЂ” skipping normal flow");
+                    log.info("[Listener] Owner directive saved skipping normal flow");
                     return;
                 }
             }

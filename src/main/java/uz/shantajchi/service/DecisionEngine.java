@@ -31,7 +31,6 @@ public class DecisionEngine {
     private final StringRedisTemplate redis;
     private final BotResponseService   botResponseService;
     private final ReactionService      reactionService;
-    private final ChatContextBuffer    contextBuffer;
     private final BotMoodService botMoodService;
 
     private static final int    MSG_TARGET_MIN      = 15;
@@ -87,9 +86,8 @@ public class DecisionEngine {
         }
 
         if (action == BotAction.REPLY_ONLY || action == BotAction.REPLY_AND_REACT) {
-            List<String> context = contextBuffer.getRecentMessages(chatId, 20);
             TriggerReason reason = resolveReason(chatId);
-            botResponseService.generateAndSend(groupId, chatId, context, reason);
+            botResponseService.generateAndSend(groupId, chatId, reason);
             resetTriggers(chatId);
         }
     }
@@ -106,8 +104,7 @@ public class DecisionEngine {
 
         if (now >= wakeTime) {
             log.info("[DecisionEngine] Silence waker fired for group={}", groupId);
-            List<String> context = contextBuffer.getRecentMessages(chatId, 20);
-            botResponseService.generateAndSend(groupId, chatId, context, TriggerReason.SILENCE_WAKER);
+            botResponseService.generateAndSend(groupId, chatId, TriggerReason.SILENCE_WAKER);
             resetTriggers(chatId);
         }
     }

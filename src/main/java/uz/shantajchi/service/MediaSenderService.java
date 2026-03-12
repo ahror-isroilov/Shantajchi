@@ -61,7 +61,7 @@ public class MediaSenderService {
         String fileId = MEDIA_FILE_IDS.get(fullTag);
 
         if (fileId == null) {
-            log.warn("[Media] Unknown tag '{}' вЂ” skipping", fullTag);
+            log.warn("[Media] Unknown tag '{}' skipping", fullTag);
             return;
         }
 

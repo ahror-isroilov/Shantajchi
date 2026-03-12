@@ -11,7 +11,7 @@ import uz.shantajchi.group.GroupService;
  * <p>
  * Changes from old version:
  * - Removed BotTriggerService dependency (deleted)
- * - Removed hardcoded `bot.target-chat-ids` config вЂ” active groups come from DB via GroupService
+ * - Removed hardcoded `bot.target-chat-ids` config active groups come from DB via GroupService
  * - Calls DecisionEngine.onSilenceCheck() per active group
  */
 @Slf4j

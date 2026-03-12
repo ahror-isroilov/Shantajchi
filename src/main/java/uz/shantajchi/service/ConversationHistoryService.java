@@ -25,10 +25,10 @@ public class ConversationHistoryService {
     private final ObjectMapper objectMapper;
 
     private static final Duration THREAD_TTL = Duration.ofHours(48);
-    private static final int MAX_TURNS = 20; // 10 user+model pairs
+    private static final int MAX_TURNS = 50; // 10 user+model pairs
     /**
      * Load stored history for a thread as a list of Content objects.
-     * Returns empty list if no history exists вЂ” bot starts fresh.
+     * Returns empty list if no history exists bot starts fresh.
      */
     public List<Content> loadHistory(String chatId, int threadRootId) {
         String key = redisKey(chatId, threadRootId);
@@ -55,7 +55,7 @@ public class ConversationHistoryService {
 
     /**
      * Saves the full history snapshot returned by chat.getHistory(true).
-     * Replaces whatever was stored before вЂ” no manual appending needed.
+     * Replaces whatever was stored before no manual appending needed.
      * Trims to MAX_TURNS automatically.
      *
      * @param chatId       Telegram chat ID
