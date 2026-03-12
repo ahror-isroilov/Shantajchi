@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendAnimation;
 import org.telegram.telegrambots.meta.api.methods.send.SendSticker;
+import org.telegram.telegrambots.meta.api.methods.send.SendVideo;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.media.MediaGroup;
@@ -107,9 +108,9 @@ public class MediaSenderService {
 
     private void sendGif(String chatId, String fileId, MediaGroup group) {
         try {
-            telegramClient.execute(SendAnimation.builder()
+            telegramClient.execute(SendVideo.builder()
                     .chatId(chatId)
-                    .animation(new InputFile(fileId))
+                    .video(new InputFile(fileId))
                     .build());
             log.debug("[MediaSender] GIF [GIF:{}] → {}", group, chatId);
         } catch (Exception e) {
