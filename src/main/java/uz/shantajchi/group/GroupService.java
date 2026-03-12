@@ -46,7 +46,6 @@ public class GroupService {
             return;
         }
 
-        // Guard against duplicate concurrent inserts (Telegram fires myChatMember twice)
         try {
             Group group = Group.builder()
                     .groupId(groupId)
@@ -93,7 +92,7 @@ public class GroupService {
     public void onBotRemoved(Long groupId) {
         groupRepository.findById(groupId).ifPresent(group -> {
             group.setActive(false);
-            groupRepository.save(group);
+            groupRepository.saveAndFlush(group);
             log.info("[GroupService] Deactivated group {}", groupId);
         });
     }
@@ -114,7 +113,7 @@ public class GroupService {
     public void touchLastActive(Long groupId) {
         groupRepository.findById(groupId).ifPresent(group -> {
             group.setLastActiveAt(OffsetDateTime.now());
-            groupRepository.save(group);
+            groupRepository.saveAndFlush(group);
         });
     }
 
