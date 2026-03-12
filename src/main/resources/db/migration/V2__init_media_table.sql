@@ -76,5 +76,5 @@ INSERT INTO media_items (type, grp, file_id, description) VALUES
 ('GIF', 'weird',       'CgACAgIAAxkBAAEC6uppsdKGOXFyJpUR-Zzxr3PRahWMtwACsxgAAqSOYEuH5WovzQEpAAE6BA', 'Strange / weird'),
 ('GIF', 'agree',       'CgACAgQAAxkBAAEC6u5psdLD8B3JKw5lGiYYm1XWp7oSUwACTQMAAn8CBFPzOLzzq1qulDoE', 'Agree'),
 ('GIF', 'disgusted',   'CgACAgQAAxkBAAEC6vJpsdLiRtYtDaqOT-O2CtdX3D6SKQACYgUAAiiDjVAY1vm2hfJd0zoE', 'Eww disgusted'),
-('GIF', 'disappointed','CgACAgIAAxkBAAEC6vZpsdMjMWBrnXM-m_oUgUWS6cRfsQACuyAAAgQleEofkp6IdeawXjoE', 'Criticize / disappointed'),
+('GIF', 'disappointed','CgACAgIAAxkBAAEC6vZpsdMjMWBrnXM-m_oUgUWS6cRfsQACuyAAAgQleEofkp6IdeawXjoE', 'Criticize / disappointed');
 
