@@ -57,8 +57,7 @@ public class DecisionEngine {
     private static final double HEAT_MAX_REACT_PROB = 0.85;
     private static final int    LOW_ENERGY_THRESHOLD = 25;
 
-    // Chance that a "reply" slot silently becomes a sticker/GIF drop instead
-    private static final double MEDIA_ONLY_PROB = 0.20;
+    private static final double MEDIA_ONLY_PROB = 0.30;
 
     private static final String HEAT_SCORER_PROMPT = """
             You are a heat scorer for a Telegram group chat.
@@ -100,9 +99,6 @@ public class DecisionEngine {
         this.geminiClient      = geminiClient;
         this.modelId           = modelId;
     }
-
-    // ── Main entry point ──────────────────────────────────────────────────────
-
     /**
      * Called for every regular message that isn't a direct mention or reply chain.
      * Heat scoring fires async and never blocks this path.
@@ -156,8 +152,6 @@ public class DecisionEngine {
         }
     }
 
-    // ── Async heat scoring ────────────────────────────────────────────────────
-
     @Async("botBackgroundExecutor")
     public void scoreHeatAsync(String chatId, String text) {
         if (text == null || text.isBlank()) return;
@@ -203,8 +197,6 @@ public class DecisionEngine {
         }
     }
 
-    // ── Decision logic ────────────────────────────────────────────────────────
-
     private BotAction decide(Long groupId, String chatId) {
         int energy = botMoodService.getMood(groupId).getEnergy();
 
@@ -236,7 +228,6 @@ public class DecisionEngine {
                     : BotAction.REACT_ONLY;
         }
 
-        // Small random chance — occasionally drop a sticker with no other action
         if (ThreadLocalRandom.current().nextDouble() < 0.04 * energyMod) {
             return ThreadLocalRandom.current().nextDouble() < 0.30
                     ? BotAction.MEDIA_ONLY
@@ -246,20 +237,12 @@ public class DecisionEngine {
         return BotAction.IGNORE;
     }
 
-    /**
-     * Randomly promotes a text-reply action to MEDIA_ONLY.
-     * Falls back gracefully if the resolved group ends up empty in MediaStore.
-     */
     private BotAction maybeMediaOnly(BotAction intended) {
         return ThreadLocalRandom.current().nextDouble() < MEDIA_ONLY_PROB
                 ? BotAction.MEDIA_ONLY
                 : intended;
     }
 
-    /**
-     * Maps current heat to a contextually appropriate MediaGroup.
-     * High heat → spicy groups. Low heat → ambient/chill groups.
-     */
     private MediaGroup resolveMediaGroupFromHeat(String chatId) {
         int heat = getInt(chatId, "heat", 0);
 
@@ -278,8 +261,6 @@ public class DecisionEngine {
         };
         return chill[ThreadLocalRandom.current().nextInt(chill.length)];
     }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private TriggerReason resolveReason(String chatId) {
         int heat   = getInt(chatId, "heat", 0);
