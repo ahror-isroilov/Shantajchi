@@ -10,7 +10,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 @Repository
-public interface OwnerDirectiveRepository extends JpaRepository<OwnerDirective,Long> {
+public interface OwnerDirectiveRepository extends JpaRepository<OwnerDirective, Long> {
+
     @Query("""
         SELECT d FROM OwnerDirective d
         WHERE d.group.groupId = :groupId
@@ -19,6 +20,15 @@ public interface OwnerDirectiveRepository extends JpaRepository<OwnerDirective,L
         ORDER BY d.issuedAt ASC
     """)
     List<OwnerDirective> findActiveByGroupId(Long groupId, OffsetDateTime now);
+
+    @Modifying
+    @Query("""
+        UPDATE OwnerDirective d
+        SET d.active = false, d.revokedAt = :now
+        WHERE d.group.groupId = :groupId
+          AND d.active = true
+    """)
+    int deactivateAllByGroupId(Long groupId, OffsetDateTime now);
 
     @Modifying
     @Query("""

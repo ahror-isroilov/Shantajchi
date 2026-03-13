@@ -27,7 +27,6 @@ import java.util.Optional;
 @Component
 @RequiredArgsConstructor
 public class TelegramUpdateListener {
-
     private final GroupService groupService;
     private final OwnerIntentClassifier ownerIntentClassifier;
     private final DecisionEngine decisionEngine;
@@ -71,16 +70,32 @@ public class TelegramUpdateListener {
 
         if (userId != null) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
-            if (ownerId.isPresent() && ownerId.get().equals(userId)) {
-                boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, msg.getText());
-                if (wasDirective) log.info("[Listener] Owner directive saved — skipping normal flow");
+            if (ownerId.isPresent() && ownerId.get().equals(userId)
+                    && isAddressedToBot(msg)) {
+
+                String textToClassify;
+                if (hasVoice) textToClassify = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
+                else textToClassify = msg.getText();
+
+                boolean wasDirective = ownerIntentClassifier.classify(
+                        chatId, userId, chatIdStr, textToClassify, botResponseService);
+
+                if (wasDirective) {
+                    log.info("[Listener] Owner directive handled — skipping normal flow");
+                    touchActivity(chatId, chatIdStr, userId, sender);
+                    return;
+                }
             }
         }
 
         if (hasVoice) {
-            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
-            if (transcription == null) {
-                contextBuffer.push(chatIdStr, sender, "[voice message]");
+            boolean isOwner = userId != null && groupService.getOwnerId(chatId)
+                    .map(o -> o.equals(userId)).orElse(false);
+            if (!isOwner) {
+                String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
+                if (transcription == null) {
+                    contextBuffer.push(chatIdStr, sender, "[voice message]");
+                }
             }
 
         } else if (hasPhoto) {
@@ -90,18 +105,7 @@ public class TelegramUpdateListener {
             contextBuffer.push(chatIdStr, sender, msg.getText());
         }
 
-        groupService.touchLastActive(chatId);
-        redis.opsForValue().set(
-                contextBuffer.lastMessageKey(chatIdStr),
-                String.valueOf(Instant.now().getEpochSecond())
-        );
-
-        if (userId != null) {
-            memberKnowledgeService.upsertMember(chatId, userId, sender, null, null);
-        }
-
-        moodUpdateService.maybeUpdate(chatId, chatIdStr);
-        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
+        touchActivity(chatId, chatIdStr, userId, sender);
 
         if (hasVoice || hasPhoto) {
             if (msg.getCaption() == null || msg.getCaption().isBlank()) {
@@ -123,6 +127,44 @@ public class TelegramUpdateListener {
         decisionEngine.onMessage(chatId, chatIdStr, msg);
     }
 
+    /**
+     * True when a message is explicitly directed at the bot:
+     * either a @mention in the text/caption, or a direct reply to a bot message.
+     * Used to gate directive classification — we only classify when the owner
+     * is clearly talking to the bot, not just chatting with the group.
+     */
+    private boolean isAddressedToBot(Message msg) {
+        return isDirectMention(msg.getText())
+                || isDirectMention(msg.getCaption())
+                || isReplyToBot(msg);
+    }
+
+    private boolean isDirectMention(String text) {
+        return text != null && text.contains("@" + botUsername);
+    }
+
+    private boolean isReplyToBot(Message msg) {
+        return msg.isReply()
+                && msg.getReplyToMessage() != null
+                && msg.getReplyToMessage().getFrom() != null
+                && msg.getReplyToMessage().getFrom().getIsBot();
+    }
+
+    /**
+     * Updates last-active timestamp, member record, mood and knowledge.
+     */
+    private void touchActivity(Long chatId, String chatIdStr, Long userId, String sender) {
+        groupService.touchLastActive(chatId);
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
+        if (userId != null) {
+            memberKnowledgeService.upsertMember(chatId, userId, sender, null, null);
+        }
+        moodUpdateService.maybeUpdate(chatId, chatIdStr);
+        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
+    }
 
     private void handleMyChatMember(ChatMemberUpdated update) {
         ChatMember newStatus = update.getNewChatMember();
@@ -138,18 +180,6 @@ public class TelegramUpdateListener {
             case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
             default -> log.debug("[Listener] Unhandled member status: {}", status);
         }
-    }
-
-
-    private boolean isDirectMention(String text) {
-        return text != null && text.contains("@" + botUsername);
-    }
-
-    private boolean isReplyToBot(Message msg) {
-        return msg.isReply()
-                && msg.getReplyToMessage() != null
-                && msg.getReplyToMessage().getFrom() != null
-                && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
     private String resolveSenderName(Message msg) {
