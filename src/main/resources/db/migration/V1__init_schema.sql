@@ -6,7 +6,7 @@ CREATE TABLE groups
     title          VARCHAR(255),
     language       VARCHAR(10) NOT NULL DEFAULT 'uz',
     active         BOOLEAN     NOT NULL DEFAULT TRUE,
-    added_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    added_at       TIMESTAMPTZ  DEFAULT NOW(),
     last_active_at TIMESTAMPTZ
 );
 
@@ -18,7 +18,7 @@ CREATE TABLE group_config
     base_mood     VARCHAR(50)  NOT NULL DEFAULT 'neutral',
     response_rate SMALLINT     NOT NULL DEFAULT 50 CHECK (response_rate BETWEEN 0 AND 100),
     custom_prompt TEXT,
-    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    updated_at    TIMESTAMPTZ  DEFAULT NOW()
 );
 
 CREATE TABLE bot_mood
@@ -27,7 +27,7 @@ CREATE TABLE bot_mood
     mood       VARCHAR(50) NOT NULL DEFAULT 'neutral',
     energy     SMALLINT    NOT NULL DEFAULT 60 CHECK (energy BETWEEN 0 AND 100),
     reason     TEXT,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (group_id)
 );
 
@@ -39,7 +39,7 @@ CREATE TABLE owner_directives
     raw_text   TEXT        NOT NULL,
     directive  TEXT        NOT NULL,
     active     BOOLEAN     NOT NULL DEFAULT TRUE,
-    issued_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    issued_at  TIMESTAMPTZ  DEFAULT NOW(),
     expires_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ
 );
@@ -59,7 +59,7 @@ CREATE TABLE member_profiles
     speech_style  TEXT,
     catchphrases  TEXT, -- JSON array: ["bro","davay","nima gap"]
     joke_patterns TEXT,
-    last_updated  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_updated  TIMESTAMPTZ  DEFAULT NOW(),
     PRIMARY KEY (group_id, user_id)
 );
 
@@ -69,7 +69,7 @@ CREATE TABLE member_quotes
     group_id    BIGINT      NOT NULL,
     user_id     BIGINT      NOT NULL,
     quote       TEXT        NOT NULL,
-    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    recorded_at TIMESTAMPTZ  DEFAULT NOW(),
     CONSTRAINT fk_member_quotes_group
         FOREIGN KEY (group_id) REFERENCES groups (group_id) ON DELETE CASCADE,
     CONSTRAINT fk_member_quotes_profile
@@ -94,7 +94,7 @@ CREATE TABLE group_lore
     key          VARCHAR(100) NOT NULL,
     summary      TEXT         NOT NULL,
     type         lore_type    NOT NULL DEFAULT 'INSIDE_JOKE',
-    last_updated TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    last_updated TIMESTAMPTZ  DEFAULT NOW(),
     PRIMARY KEY (group_id, key)
 );
 
@@ -107,7 +107,7 @@ CREATE TABLE conversation_snapshots
     hot_participant VARCHAR(100),
     bot_should_join BOOLEAN     NOT NULL DEFAULT FALSE,
     join_reason     TEXT,
-    captured_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    captured_at     TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (group_id)
 );
 
@@ -128,7 +128,7 @@ CREATE TABLE media_items
     file_id     TEXT        NOT NULL,
     description TEXT,
     active      BOOLEAN     NOT NULL DEFAULT TRUE,
-    added_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    added_at    TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX idx_media_items_type_grp_active
