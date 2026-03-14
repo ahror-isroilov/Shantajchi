@@ -52,12 +52,6 @@ public class OwnerDirectiveService {
             
             Owner: "forget everything I told you"
             You: "okay, hamma narsa o'chirildi — yangidan boshlaymiz"
-            
-            Owner: "be nicer to Asadbek"
-            You: "tushundim, Asadbek'ga yaxshiroq muomala qilaman"
-            
-            Owner: "ignore Matjon"
-            You: "xop bro, Matjon yo'q endi"
             """;
 
     public OwnerDirectiveService(
@@ -237,7 +231,6 @@ public class OwnerDirectiveService {
                 Examples:
                 - "be polite" contradicts "be rude and swear"
                 - "respond less often" contradicts "respond to every message"
-                - "ignore Matjon" contradicts "be nice to Matjon"
                 
                 New directive: "%s"
                 
