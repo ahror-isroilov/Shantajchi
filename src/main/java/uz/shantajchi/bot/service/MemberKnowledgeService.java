@@ -89,7 +89,7 @@ public class MemberKnowledgeService {
 
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
-        List<MemberProfile> profiles = memberProfileRepository.findByIdGroupId(groupId);
+        List<MemberProfile> profiles = memberProfileRepository.findRandom25ByGroupId(groupId);
         if (profiles.isEmpty()) return "";
 
         StringBuilder sb = new StringBuilder("[GROUP MEMBERS — use this to personalise responses]\n");
