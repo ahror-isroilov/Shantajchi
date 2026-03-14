@@ -18,6 +18,7 @@ import uz.shantajchi.group.repository.GroupRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.NoSuchElementException;
 
 @Slf4j
 @Service
@@ -32,6 +33,19 @@ public class MemberKnowledgeService {
     private static final int MAX_QUOTES_PER_MEMBER = 5;
 
     /**
+     * Resolves a Group entity by Telegram chat ID (groups.group_id).
+     * Never use groupRepository.getReferenceById() with the Telegram chat ID —
+     * that looks up by groups.id (the BIGSERIAL surrogate) and will write the
+     * wrong value into every FK column.
+     */
+    private Group resolveGroup(Long telegramGroupId) {
+        return groupRepository.findByGroupId(telegramGroupId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Group not found for Telegram ID: " + telegramGroupId));
+    }
+
+
+    /**
      * Creates or updates a member profile. All style fields are optional —
      * pass null to leave an existing value unchanged.
      */
@@ -43,7 +57,7 @@ public class MemberKnowledgeService {
         MemberProfileId id = new MemberProfileId(groupId, userId);
         MemberProfile profile = memberProfileRepository.findById(id)
                 .orElseGet(() -> MemberProfile.builder()
-                        .group(groupRepository.getReferenceById(groupId))
+                        .group(resolveGroup(groupId))
                         .id(id)
                         .build());
 
@@ -59,6 +73,7 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);
     }
 
+    // ── Quote management ──────────────────────────────────────────────────────
 
     /**
      * Saves a verbatim quote sample and prunes to MAX_QUOTES_PER_MEMBER.
@@ -68,7 +83,7 @@ public class MemberKnowledgeService {
     public void addQuote(Long groupId, Long userId, String quote) {
         if (quote == null || quote.isBlank()) return;
 
-        Group group = groupRepository.getReferenceById(groupId);
+        Group group = resolveGroup(groupId);
         memberQuoteRepository.save(MemberQuote.builder()
                 .group(group)
                 .userId(userId)
@@ -80,13 +95,14 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Saved quote for user={} in group={}", userId, groupId);
     }
 
+    // ── Lore upsert ───────────────────────────────────────────────────────────
 
     @Transactional
     public void upsertLore(Long groupId, String key, String summary, String type) {
         GroupLoreId id = new GroupLoreId(groupId, key);
         GroupLore lore = groupLoreRepository.findById(id)
                 .orElseGet(() -> GroupLore.builder()
-                        .group(groupRepository.getReferenceById(groupId))
+                        .group(resolveGroup(groupId))
                         .id(id).build());
 
         lore.setSummary(summary);
@@ -96,6 +112,7 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted lore: group={} key={} type={}", groupId, key, type);
     }
 
+    // ── Context block builders ────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
