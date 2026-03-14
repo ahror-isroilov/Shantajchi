@@ -13,12 +13,14 @@ import java.time.OffsetDateTime;
 @AllArgsConstructor
 @Builder
 public class GroupConfig {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", nullable = false, unique = true)
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            nullable = false, unique = true)
     private Group group;
 
     @Column(name = "bot_name", nullable = false)
@@ -27,6 +29,7 @@ public class GroupConfig {
     @Column(name = "base_mood", nullable = false)
     private String baseMood = "neutral";
 
+    @Builder.Default
     @Column(name = "response_rate", nullable = false)
     private Short responseRate = 50;
 
