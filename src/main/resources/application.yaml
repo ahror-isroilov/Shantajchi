@@ -36,9 +36,8 @@ bot:
 
   gemini:
     api-key: ${GEMINI_API_KEY:key}
-    model-id: ${GEMINI_MODEL:gemini-3.0-flash}
-    light-model-id: ${GEMINI_LIGHTWEIGHT_MODEL:gemini-2.0-flash}
-    lite-model: ${GEMINI_LITE_MODEL:gemini-2.0-flash-lite}
+    model-id: ${GEMINI_MODEL:gemini-3-flash-preview}
+    lite-model: ${GEMINI_LITE_MODEL:gemini-3.1-flash-lite-preview}
 
   scheduler:
     silence-check-ms: 300000

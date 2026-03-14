@@ -95,7 +95,7 @@ public class ConversationStateService {
             StringRedisTemplate redis,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
-            @Value("${bot.gemini.light-model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.contextBuffer = contextBuffer;
         this.redis = redis;
