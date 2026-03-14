@@ -162,7 +162,6 @@ VALUES
 ('ST', 'npc', 'CAACAgUAAxkBAAEC6s5psdDSSdHKk1SrfqQ2qKpjW9nSawACmQEAArj4uVSF29Y5iFK__DoE', 'What'),
 
 -- GIFs
-('GIF', 'awkward', 'CgACAgIAAxkBAAEC6qJpsWf9oCxnosobo2ksenisjxn6owACHRQAArExwErBsTA4GB40dzoE', 'Awkward silence'),
 ('GIF', 'wtf', 'CgACAgQAAxkBAAEC6qZpsWgipKKnS0R7_hRkmsYFKmJFlgACggMAAmy0EVDUvwnU09mlkzoE', 'WTF reaction'),
 ('GIF', 'politician', 'CgACAgIAAxkBAAEC6qppsWgtBNKRQWvAzHDrcprW6Bb1MAAC6hIAAt9PSEsg1vre-Mgi4DoE', 'Mirziyoyev'),
 ('GIF', 'excited', 'CgACAgIAAxkBAAEC6uZpsdIn1Uj1bi4lYquYU_IML-EWlwACBwEAApvtkUtVJonjCmD1IjoE', 'Tuf tuf excited'),
