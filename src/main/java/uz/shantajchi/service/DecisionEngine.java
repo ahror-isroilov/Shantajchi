@@ -46,8 +46,6 @@ public class DecisionEngine {
     private final Client geminiClient;
     private final String modelId;
 
-    // ── Tuning constants ──────────────────────────────────────────────────────
-
     private static final int MSG_TARGET_MIN = 15;
     private static final int MSG_TARGET_MAX = 80;
     private static final long SILENCE_MIN_SEC = 60L * 30;
@@ -88,7 +86,7 @@ public class DecisionEngine {
             ConversationStateService conversationStateService,
             ChatContextBuffer contextBuffer,
             Client geminiClient,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String modelId
     ) {
         this.redis = redis;
         this.botResponseService = botResponseService;
@@ -99,7 +97,6 @@ public class DecisionEngine {
         this.geminiClient = geminiClient;
         this.modelId = modelId;
     }
-
 
     public void onMessage(Long groupId, String chatId, Message msg) {
         scoreHeatAsync(chatId, msg.getText());
@@ -146,8 +143,6 @@ public class DecisionEngine {
             resetTriggers(chatId);
         }
     }
-
-    // ── Core decision logic ───────────────────────────────────────────────────
 
     private BotAction decide(Long groupId, String chatId) {
         int energy = botMoodService.getMood(groupId).getEnergy();
@@ -234,7 +229,6 @@ public class DecisionEngine {
         };
     }
 
-    // ── Async heat scoring (kept as secondary momentum signal) ────────────────
 
     @Async("botBackgroundExecutor")
     public void scoreHeatAsync(String chatId, String text) {
@@ -273,8 +267,6 @@ public class DecisionEngine {
         }
     }
 
-    // ── Trigger reason resolution ─────────────────────────────────────────────
-
     private TriggerReason resolveReason(String chatId, ConversationState state) {
         return switch (state.state()) {
             case "ROAST_BATTLE", "DEBATE" -> TriggerReason.DRAMA_HEAT;
@@ -289,8 +281,6 @@ public class DecisionEngine {
         };
     }
 
-    // ── Lifecycle helpers ─────────────────────────────────────────────────────
-
     private void resetTriggers(String chatId) {
         long now = Instant.now().getEpochSecond();
         set(chatId, "last_spoke", now);
@@ -304,9 +294,6 @@ public class DecisionEngine {
     private boolean isInCooldown(String chatId) {
         return Instant.now().getEpochSecond() < getLong(chatId, "cooldown_until", 0L);
     }
-
-    // ── Redis helpers ─────────────────────────────────────────────────────────
-
     private String key(String chatId, String field) {
         return "bot:" + chatId + ":" + field;
     }
@@ -340,8 +327,6 @@ public class DecisionEngine {
     private long randomLong(long min, long max) {
         return ThreadLocalRandom.current().nextLong(min, max + 1);
     }
-
-    // ── Enums ─────────────────────────────────────────────────────────────────
 
     public enum BotAction {
         IGNORE,

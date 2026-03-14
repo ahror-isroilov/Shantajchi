@@ -66,51 +66,47 @@ public class TelegramUpdateListener {
         String sender = resolveSenderName(msg);
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         String chatIdStr = String.valueOf(chatId);
-
         String replyToName = resolveReplyToName(msg);
 
         if (userId != null) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg)) {
+                String textToClassify = hasVoice
+                        ? mediaPreprocessor.processVoiceSync(msg, sender, chatId)
+                        : msg.getText();
 
-                String textToClassify;
-                if (hasVoice) {
-                    textToClassify = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
-                } else {
-                    textToClassify = msg.getText();
-                }
-
-                boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, chatIdStr, textToClassify, botResponseService);
+                boolean wasDirective = ownerIntentClassifier.classify(
+                        chatId, userId, chatIdStr, textToClassify, botResponseService);
 
                 if (wasDirective) {
                     log.info("[Listener] Owner directive handled — skipping normal flow");
                     touchActivity(chatId, chatIdStr, userId, sender);
                     return;
                 }
+
+                // Not a directive — if it was a voice message, processVoiceSync already
+                // transcribed and buffered it above. Don't process it again below.
+                if (hasVoice && textToClassify != null) {
+                    touchActivity(chatId, chatIdStr, userId, sender);
+                    conversationStateService.maybeSnapshot(chatId, chatIdStr);
+                    decisionEngine.onMessage(chatId, chatIdStr, msg);
+                    return;
+                }
             }
         }
 
         if (hasVoice) {
-            boolean isOwner = userId != null && groupService.getOwnerId(chatId).map(o -> o.equals(userId)).orElse(false);
-            if (!isOwner) {
-                // processVoiceSync pushes to contextBuffer internally with rich text.
-                // On failure it returns null — push a placeholder so the thread stays intact.
-                String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
-                if (transcription == null) {
-                    contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
-                }
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
+            if (transcription == null) {
+                contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
             }
         } else if (hasPhoto) {
-            // processImageAsync pushes to contextBuffer internally.
             mediaPreprocessor.processImageAsync(msg, sender, chatId);
         } else {
-            // Plain text — push with reply threading
             contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
         }
 
         touchActivity(chatId, chatIdStr, userId, sender);
-
-        // Fire async background jobs
         conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
         if (hasVoice || hasPhoto) {
@@ -134,7 +130,9 @@ public class TelegramUpdateListener {
     }
 
     private boolean isAddressedToBot(Message msg) {
-        return isDirectMention(msg.getText()) || isDirectMention(msg.getCaption()) || isReplyToBot(msg);
+        return isDirectMention(msg.getText())
+                || isDirectMention(msg.getCaption())
+                || isReplyToBot(msg);
     }
 
     private boolean isDirectMention(String text) {
@@ -142,14 +140,12 @@ public class TelegramUpdateListener {
     }
 
     private boolean isReplyToBot(Message msg) {
-        return msg.isReply() && msg.getReplyToMessage() != null && msg.getReplyToMessage().getFrom() != null && msg.getReplyToMessage().getFrom().getIsBot();
+        return msg.isReply()
+                && msg.getReplyToMessage() != null
+                && msg.getReplyToMessage().getFrom() != null
+                && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
-    /**
-     * Extracts the display name of whoever the incoming message is replying to.
-     * Returns null if this is not a reply or the replied-to message has no sender.
-     * Skips bot replies — we don't annotate "→ Mantyor" in the context buffer.
-     */
     private String resolveReplyToName(Message msg) {
         if (!msg.isReply()) return null;
         Message replied = msg.getReplyToMessage();
@@ -162,9 +158,13 @@ public class TelegramUpdateListener {
 
     private void touchActivity(Long chatId, String chatIdStr, Long userId, String sender) {
         groupService.touchLastActive(chatId);
-        redis.opsForValue().set(contextBuffer.lastMessageKey(chatIdStr), String.valueOf(Instant.now().getEpochSecond()));
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
         if (userId != null) {
-            memberKnowledgeService.upsertMember(chatId, userId, sender, null, null, null, null, null);
+            memberKnowledgeService.upsertMember(
+                    chatId, userId, sender, null, null, null, null, null);
         }
         moodUpdateService.maybeUpdate(chatId, chatIdStr);
         knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);

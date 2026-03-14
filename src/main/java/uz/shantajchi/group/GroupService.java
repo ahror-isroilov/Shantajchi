@@ -37,7 +37,7 @@ public class GroupService {
             group.setActive(true);
             group.setTitle(title);
             group.setLastActiveAt(OffsetDateTime.now());
-            groupRepository.save(group);
+            groupRepository.saveAndFlush(group);
             log.info("[GroupService] Reactivated group {} ({})", groupId, title);
             return;
         }
