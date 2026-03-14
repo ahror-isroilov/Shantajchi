@@ -1,6 +1,5 @@
 package uz.shantajchi.service;
 
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
@@ -9,6 +8,7 @@ import com.google.genai.types.GenerateContentResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -17,22 +17,6 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Produces a lightweight Gemini-powered snapshot of what is happening
- * in the conversation right now.
- * <p>
- * Fires every SNAPSHOT_EVERY_N_MESSAGES messages (async, never blocks the
- * update handler). Result is written to Redis with a 10-minute TTL so
- * DecisionEngine can read it instantly with zero latency.
- * <p>
- * Snapshot fields:
- * state           — ROAST_BATTLE | JOINT_LAUGH | DEBATE | CASUAL | DEAD | BUILDING
- * momentum        — 0-100, how fast the energy is rising
- * topic           — what they're talking about right now
- * hot_participant — whoever is driving the energy (or null)
- * bot_should_join — Gemini's opinion on whether the bot should jump in
- * join_reason     — why (or null)
- */
 @Slf4j
 @Service
 public class ConversationStateService {
@@ -40,6 +24,7 @@ public class ConversationStateService {
     private final ChatContextBuffer contextBuffer;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbc;
     private final Client geminiClient;
     private final String modelId;
 
@@ -63,21 +48,11 @@ public class ConversationStateService {
               DEAD          : conversation has basically stopped
               BUILDING      : energy is rising, conversation is accelerating toward something
             
-            momentum — integer 0-100:
-              How fast is the energy changing? 0 = static, 100 = exploding right now.
-            
-            topic — 1 short phrase describing what they are talking about. Be specific.
-              Good: "Davron's failed bet on CS2 match"
-              Bad: "general conversation"
-            
-            hot_participant — name of whoever is driving the energy most right now.
-              Null if it is evenly distributed or nobody is notable.
-            
-            bot_should_join — true if the bot jumping in would feel natural and funny right now.
-              Be selective. True only for ROAST_BATTLE (momentum > 50), JOINT_LAUGH,
-              or BUILDING (momentum > 65). False for CASUAL and DEAD.
-            
-            join_reason — 1 short sentence explaining WHY the bot should join, or null.
+            momentum — integer 0-100
+            topic — 1 short phrase. Be specific. E.g. "Davron's failed CS2 bet"
+            hot_participant — name driving energy most, or null
+            bot_should_join — true only for ROAST_BATTLE (momentum>50), JOINT_LAUGH, BUILDING (momentum>65)
+            join_reason — 1 sentence why, or null
             
             Reply ONLY with valid JSON, no markdown, no backticks:
             {
@@ -94,21 +69,20 @@ public class ConversationStateService {
             ChatContextBuffer contextBuffer,
             StringRedisTemplate redis,
             ObjectMapper objectMapper,
+            JdbcTemplate jdbc,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.contextBuffer = contextBuffer;
         this.redis = redis;
         this.objectMapper = objectMapper;
+        this.jdbc = jdbc;
         this.modelId = modelId;
         this.geminiClient = Client.builder().apiKey(apiKey).build();
     }
 
+    // ── Trigger ───────────────────────────────────────────────────────────────
 
-    /**
-     * Called by TelegramUpdateListener on every message.
-     * Fires the async snapshot every SNAPSHOT_EVERY_N_MESSAGES messages.
-     */
     @Async("botBackgroundExecutor")
     public void maybeSnapshot(Long groupId, String chatId) {
         AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
@@ -118,15 +92,13 @@ public class ConversationStateService {
         }
     }
 
-
-    /**
-     * Returns the current conversation state from Redis.
-     * Returns a CASUAL/0 default if no snapshot exists yet.
-     * Never calls Gemini — Redis only.
-     */
     public ConversationState getCurrent(Long groupId) {
-        String key = STATE_KEY_PREFIX + groupId;
-        String json = redis.opsForValue().get(key);
+        String json = redis.opsForValue().get(STATE_KEY_PREFIX + groupId);
+
+        if (json == null) {
+            json = recoverFromDb(groupId);
+        }
+
         if (json == null) return ConversationState.defaultState();
 
         try {
@@ -167,18 +139,69 @@ public class ConversationStateService {
 
             JsonNode node = objectMapper.readTree(raw);
             String state = node.path("state").asText("CASUAL");
+            int momentum = node.path("momentum").asInt(0);
 
             redis.opsForValue().set(STATE_KEY_PREFIX + groupId, raw, SNAPSHOT_TTL);
 
+            persistToDb(groupId, node);
+
             log.info("[ConvState] Snapshot: group={} state={} momentum={} join={}",
-                    groupId, state,
-                    node.path("momentum").asInt(0),
+                    groupId, state, momentum,
                     node.path("bot_should_join").asBoolean(false));
 
         } catch (Exception e) {
             log.warn("[ConvState] Snapshot failed for group={}: {}", groupId, e.getMessage());
         }
     }
+
+
+    private void persistToDb(Long groupId, JsonNode node) {
+        try {
+            jdbc.update("""
+                            INSERT INTO conversation_snapshots
+                                (group_id, state, momentum, topic, hot_participant, bot_should_join, join_reason, captured_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                            ON CONFLICT (group_id) DO UPDATE SET
+                                state           = EXCLUDED.state,
+                                momentum        = EXCLUDED.momentum,
+                                topic           = EXCLUDED.topic,
+                                hot_participant = EXCLUDED.hot_participant,
+                                bot_should_join = EXCLUDED.bot_should_join,
+                                join_reason     = EXCLUDED.join_reason,
+                                captured_at     = NOW()
+                            """,
+                    groupId,
+                    node.path("state").asText("CASUAL"),
+                    (short) node.path("momentum").asInt(0),
+                    nullIfEmpty(node.path("topic").asText(null)),
+                    nullIfEmpty(node.path("hot_participant").asText(null)),
+                    node.path("bot_should_join").asBoolean(false),
+                    nullIfEmpty(node.path("join_reason").asText(null))
+            );
+        } catch (Exception e) {
+            log.warn("[ConvState] DB persist failed for group={}: {}", groupId, e.getMessage());
+        }
+    }
+
+    private String recoverFromDb(Long groupId) {
+        try {
+            return jdbc.queryForObject("""
+                    SELECT row_to_json(s)::text
+                    FROM (
+                        SELECT state, momentum, topic, hot_participant, bot_should_join, join_reason
+                        FROM conversation_snapshots
+                        WHERE group_id = ?
+                    ) s
+                    """, String.class, groupId);
+        } catch (Exception e) {
+            return null; // no row or DB unavailable — fall through to default
+        }
+    }
+
+    private String nullIfEmpty(String s) {
+        return (s == null || s.isBlank() || s.equals("null")) ? null : s;
+    }
+
 
     public record ConversationState(
             String state,

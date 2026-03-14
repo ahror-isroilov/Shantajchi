@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import uz.shantajchi.bot.service.OwnerDirectiveService.DirectiveIntent;
+import uz.shantajchi.service.BotResponseService;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ public class OwnerIntentClassifier {
             OwnerDirectiveService directiveService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveService = directiveService;
         this.objectMapper     = objectMapper;
@@ -92,22 +93,9 @@ public class OwnerIntentClassifier {
             }
             """;
 
-    /**
-     * Classifies the owner's message (text or voice transcription).
-     * Handles the full flow: conflict resolution, save, clear, revoke, confirmation.
-     *
-     * Only called when the owner's message is a mention of or direct reply to the bot.
-     *
-     * @param groupId  the group this came from
-     * @param ownerId  owner's Telegram user ID
-     * @param chatId   chat ID as string (for sending confirmation)
-     * @param text     raw text or voice transcription
-     * @param botResponseService injected to send confirmation back to group
-     * @return true if a directive was processed (caller should skip normal flow)
-     */
     public boolean classify(Long groupId, Long ownerId, String chatId,
                             String text,
-                            uz.shantajchi.service.BotResponseService botResponseService) {
+                            BotResponseService botResponseService) {
         if (text == null || text.isBlank()) return false;
 
         try {
@@ -121,8 +109,8 @@ public class OwnerIntentClassifier {
                 raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
             }
 
-            JsonNode json = objectMapper.readTree(raw);
-            String intentRaw = json.path("intent").asText("NONE").toUpperCase();
+            JsonNode json      = objectMapper.readTree(raw);
+            String   intentRaw = json.path("intent").asText("NONE").toUpperCase();
 
             if (intentRaw.equals("NONE")) return false;
 
@@ -134,26 +122,24 @@ public class OwnerIntentClassifier {
                 return false;
             }
 
-            List<String> deactivated = List.of();
-
             switch (intent) {
 
                 case CLEAR_ALL -> {
                     int count = directiveService.deactivateAll(groupId);
                     log.info("[Classifier] CLEAR_ALL — removed {} directives in group {}", count, groupId);
-                    deactivated = List.of();
-                    sendConfirmation(botResponseService, chatId, intent, deactivated);
+                    sendConfirmation(botResponseService, chatId, intent, text, List.of());
                     return true;
                 }
 
                 case REVOKE -> {
-                    String keyword = json.path("revocation_keyword").asText(null);
+                    String keyword    = json.path("revocation_keyword").asText(null);
+                    List<String> revoked = List.of();
                     if (keyword != null && !keyword.isBlank()) {
-                        deactivated = directiveService.revokeByKeyword(groupId, keyword);
+                        revoked = directiveService.revokeByKeyword(groupId, keyword);
                         log.info("[Classifier] REVOKE keyword='{}' removed {} in group {}",
-                                keyword, deactivated.size(), groupId);
+                                keyword, revoked.size(), groupId);
                     }
-                    sendConfirmation(botResponseService, chatId, intent, deactivated);
+                    sendConfirmation(botResponseService, chatId, intent, text, revoked);
                     return true;
                 }
 
@@ -162,19 +148,17 @@ public class OwnerIntentClassifier {
                     if (directive == null || directive.isBlank()) return false;
 
                     List<String> conflictKeywords = parseStringArray(json.path("conflict_keywords"));
-
                     Integer expiresInHours = json.path("expires_in_hours").isNull()
                             ? null : json.path("expires_in_hours").asInt();
                     OffsetDateTime expiresAt = expiresInHours != null
                             ? OffsetDateTime.now().plusHours(expiresInHours) : null;
 
-                    deactivated = directiveService.saveWithConflictResolution(
+                    List<String> deactivated = directiveService.saveWithConflictResolution(
                             groupId, ownerId, text, directive, conflictKeywords, expiresAt);
 
                     log.info("[Classifier] ADD '{}' in group {} (conflicts removed: {})",
                             directive, groupId, deactivated.size());
-
-                    sendConfirmation(botResponseService, chatId, intent, deactivated);
+                    sendConfirmation(botResponseService, chatId, intent, text, deactivated);
                     return true;
                 }
             }
@@ -188,11 +172,11 @@ public class OwnerIntentClassifier {
         }
     }
 
-    private void sendConfirmation(uz.shantajchi.service.BotResponseService botResponseService,
+    private void sendConfirmation(BotResponseService botResponseService,
                                   String chatId, DirectiveIntent intent,
-                                  List<String> deactivated) {
+                                  String directive, List<String> deactivated) {
         try {
-            String msg = directiveService.buildConfirmation(intent, deactivated);
+            String msg = directiveService.buildConfirmation(intent, directive, deactivated);
             botResponseService.sendText(chatId, msg, null);
         } catch (Exception e) {
             log.warn("[Classifier] Failed to send confirmation: {}", e.getMessage());

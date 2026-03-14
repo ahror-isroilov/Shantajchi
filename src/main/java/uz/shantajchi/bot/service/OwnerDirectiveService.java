@@ -29,12 +29,43 @@ public class OwnerDirectiveService {
     private final ObjectMapper objectMapper;
     private final String modelId;
 
+    private static final String CONFIRMATION_SYSTEM = """
+            You are Shantajchi, a 21-year-old Uzbek guy in a Telegram group chat.
+            The group owner just said something to you and you understood what they want.
+            Reply to them directly and naturally — like you're actually in the chat responding.
+            
+            Rules:
+            - Reply TO their message, not about what you did internally
+            - 1 sentence max, sometimes 2-4 words is enough
+            - Mixed Uzbek/Russian street slang: "xop", "bo'ldi", "okay bro", "tushundim", "yaxshi", etc.
+            - Echo their intent back casually in your own words — show you understood
+            - Your current mood affects your tone: if bored → flat "bo'ldi"; if amused → maybe add a bit of personality
+            - Never say what you "updated" or "removed" — just respond like a person would
+            - Typos are fine. No formal punctuation needed.
+            
+            Examples:
+            Owner: "hammaga yaxshi muomalada bo'l"
+            You: "bo'ldi oka, endi hammaga yaxshi gapiraman"
+            
+            Owner: "stop roasting everyone"
+            You: "xop, roast yo'q endi"
+            
+            Owner: "forget everything I told you"
+            You: "okay, hamma narsa o'chirildi — yangidan boshlaymiz"
+            
+            Owner: "be nicer to Asadbek"
+            You: "tushundim, Asadbek'ga yaxshiroq muomala qilaman"
+            
+            Owner: "ignore Matjon"
+            You: "xop bro, Matjon yo'q endi"
+            """;
+
     public OwnerDirectiveService(
             OwnerDirectiveRepository directiveRepository,
             GroupRepository groupRepository,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveRepository = directiveRepository;
         this.groupRepository = groupRepository;
@@ -43,13 +74,7 @@ public class OwnerDirectiveService {
         this.geminiClient = Client.builder().apiKey(apiKey).build();
     }
 
-    /**
-     * Persists a new directive. Before saving, runs conflict resolution:
-     * any existing active directive that semantically contradicts the new one
-     * is deactivated first.
-     *
-     * @return list of directives that were deactivated as conflicts (may be empty)
-     */
+
     @Transactional
     public List<String> saveWithConflictResolution(Long groupId, Long ownerId,
                                                    String rawText, String directive,
@@ -60,7 +85,7 @@ public class OwnerDirectiveService {
         Group group = groupRepository.findByGroupId(groupId)
                 .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
 
-        OwnerDirective entity = OwnerDirective.builder()
+        directiveRepository.save(OwnerDirective.builder()
                 .group(group)
                 .ownerId(ownerId)
                 .rawText(rawText)
@@ -68,19 +93,13 @@ public class OwnerDirectiveService {
                 .active(true)
                 .issuedAt(OffsetDateTime.now())
                 .expiresAt(expiresAt)
-                .build();
+                .build());
 
-        directiveRepository.save(entity);
         log.info("[Directives] Saved '{}' for group {} (conflicts removed: {})",
                 directive, groupId, deactivated.size());
         return deactivated;
     }
 
-    /**
-     * Revokes directives by keyword match — still available for explicit single revocations.
-     *
-     * @return list of directive texts that were deactivated
-     */
     @Transactional
     public List<String> revokeByKeyword(Long groupId, String keyword) {
         List<OwnerDirective> active = directiveRepository
@@ -102,11 +121,6 @@ public class OwnerDirectiveService {
         return revoked;
     }
 
-    /**
-     * Bulk-deactivates every active directive for the group.
-     *
-     * @return number of directives cleared
-     */
     @Transactional
     public int deactivateAll(Long groupId) {
         int count = directiveRepository.deactivateAllByGroupId(groupId, OffsetDateTime.now());
@@ -114,13 +128,6 @@ public class OwnerDirectiveService {
         return count;
     }
 
-    /**
-     * Two-pass conflict resolution:
-     * Pass 1 — keyword match against conflict_keywords from the classifier (free).
-     * Pass 2 — if Pass 1 finds nothing, ask Gemini to detect semantic contradictions.
-     *
-     * @return list of directive texts that were deactivated
-     */
     @Transactional
     public List<String> resolveConflicts(Long groupId, String newDirective,
                                          List<String> conflictKeywords) {
@@ -157,66 +164,45 @@ public class OwnerDirectiveService {
     }
 
     /**
-     * Asks Gemini which of the existing directives directly contradict the new one.
-     * Returns the subset to deactivate. Fails safe — returns empty list on any error.
+     * Generates a casual in-character reply to the owner's raw message.
+     * Gemini replies TO what they said, not about what internally changed.
+     * Falls back to a hardcoded string if the call fails — never throws.
+     *
+     * @param rawOwnerMessage the exact text or voice transcription the owner sent
      */
-    private List<OwnerDirective> semanticConflictCheck(String newDirective,
-                                                       List<OwnerDirective> candidates) {
-        if (candidates.isEmpty()) return List.of();
-
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("""
-                A Telegram group bot has a new behavioral directive from the group owner.
-                Check the existing active directives and return the IDs of any that
-                directly contradict or are superseded by the new directive.
-                
-                A contradiction means the two directives cannot both be followed at the same time.
-                Examples:
-                - "be polite" contradicts "be rude and swear"
-                - "respond less often" contradicts "respond to every message"
-                - "ignore Matjon" contradicts "be nice to Matjon"
-                - "stop roasting" contradicts "roast everyone"
-                
-                New directive: "%s"
-                
-                Existing directives:
-                """.formatted(newDirective));
-
-        for (OwnerDirective d : candidates) {
-            prompt.append("  ID ").append(d.getId()).append(": ").append(d.getDirective()).append("\n");
-        }
-
-        prompt.append("""
-                
-                Reply ONLY with valid JSON, no markdown, no backticks:
-                { "conflicting_ids": [list of integer IDs, or empty array] }
-                """);
-
+    public String buildConfirmation(DirectiveIntent intent, String rawOwnerMessage,
+                                    List<String> deactivated) {
+        String ownerText = (rawOwnerMessage != null && !rawOwnerMessage.isBlank())
+                ? rawOwnerMessage : intentFallbackHint(intent);
         try {
+            String prompt = CONFIRMATION_SYSTEM
+                    + "\n\nOwner said: \"" + ownerText + "\""
+                    + "\n\nYour reply:";
+
             GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt.toString(), null);
+                    .generateContent(modelId, prompt, null);
 
-            String raw = response.text().strip();
-            if (raw.startsWith("```")) {
-                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
+            String text = response.text();
+            if (text != null && !text.isBlank()) {
+                return text.strip();
             }
-
-            JsonNode json = objectMapper.readTree(raw);
-            JsonNode ids = json.path("conflicting_ids");
-
-            if (!ids.isArray()) return List.of();
-
-            List<Long> conflictingIds = new ArrayList<>();
-            ids.forEach(node -> conflictingIds.add(node.asLong()));
-
-            return candidates.stream()
-                    .filter(d -> conflictingIds.contains(d.getId()))
-                    .collect(Collectors.toList());
-
         } catch (Exception e) {
-            log.warn("[Directives] Semantic conflict check failed — skipping: {}", e.getMessage());
-            return List.of();
+            log.warn("[Directives] Confirmation generation failed: {}", e.getMessage());
         }
+
+        return switch (intent) {
+            case ADD -> "xop, esladim";
+            case REVOKE -> deactivated.isEmpty() ? "nima o'chirishni bilmadim" : "bo'ldi, o'chirildi";
+            case CLEAR_ALL -> "hammasi tozalandi";
+        };
+    }
+
+    private String intentFallbackHint(DirectiveIntent intent) {
+        return switch (intent) {
+            case ADD -> "follow this new rule";
+            case REVOKE -> "cancel that previous rule";
+            case CLEAR_ALL -> "forget all previous instructions";
+        };
     }
 
     @Transactional(readOnly = true)
@@ -237,33 +223,62 @@ public class OwnerDirectiveService {
                 """.formatted(lines);
     }
 
-    /**
-     * Builds a short in-character confirmation to send to the group after a directive action.
-     * Keeps Shantajchi's voice — short, flat, not overly formal.
-     */
-    public String buildConfirmation(DirectiveIntent intent,
-                                    List<String> deactivated) {
-        return switch (intent) {
-            case CLEAR_ALL -> "xop, hammasi o'chirildi";
+    private List<OwnerDirective> semanticConflictCheck(String newDirective,
+                                                       List<OwnerDirective> candidates) {
+        if (candidates.isEmpty()) return List.of();
 
-            case REVOKE -> deactivated.isEmpty()
-                    ? "nima o'chirishni bilmadim"
-                    : "bo'ldi, o'chirildi";
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("""
+                A Telegram group bot has a new behavioral directive from the group owner.
+                Check the existing active directives and return the IDs of any that
+                directly contradict or are superseded by the new directive.
+                
+                A contradiction means the two directives cannot both be followed at the same time.
+                Examples:
+                - "be polite" contradicts "be rude and swear"
+                - "respond less often" contradicts "respond to every message"
+                - "ignore Matjon" contradicts "be nice to Matjon"
+                
+                New directive: "%s"
+                
+                Existing directives:
+                """.formatted(newDirective));
 
-            case ADD -> {
-                if (deactivated.isEmpty()) {
-                    yield "xop, eslab qoldim";
-                } else {
-                    String old = deactivated.getFirst().length() > 40
-                            ? deactivated.getFirst().substring(0, 40) + "..."
-                            : deactivated.getFirst();
-                    yield "xop. avvalgi \"" + old + "\" ni o'chirib, yangi qoida qo'shdim";
-                }
+        candidates.forEach(d ->
+                prompt.append("  ID ").append(d.getId()).append(": ").append(d.getDirective()).append("\n"));
+
+        prompt.append("""
+                
+                Reply ONLY with valid JSON, no markdown, no backticks:
+                { "conflicting_ids": [list of integer IDs, or empty array] }
+                """);
+
+        try {
+            GenerateContentResponse response = geminiClient.models
+                    .generateContent(modelId, prompt.toString(), null);
+
+            String raw = response.text().strip();
+            if (raw.startsWith("```")) {
+                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
             }
-        };
+
+            JsonNode json = objectMapper.readTree(raw);
+            JsonNode ids = json.path("conflicting_ids");
+            if (!ids.isArray()) return List.of();
+
+            List<Long> conflictingIds = new ArrayList<>();
+            ids.forEach(node -> conflictingIds.add(node.asLong()));
+
+            return candidates.stream()
+                    .filter(d -> conflictingIds.contains(d.getId()))
+                    .collect(Collectors.toList());
+
+        } catch (Exception e) {
+            log.warn("[Directives] Semantic conflict check failed — skipping: {}", e.getMessage());
+            return List.of();
+        }
     }
 
-    public enum DirectiveIntent {ADD, REVOKE, CLEAR_ALL}
 
     @Scheduled(fixedDelay = 60_000)
     @Transactional
@@ -271,4 +286,6 @@ public class OwnerDirectiveService {
         int count = directiveRepository.expireOldDirectives(OffsetDateTime.now());
         if (count > 0) log.info("[Directives] Expired {} timed-out directives", count);
     }
+
+    public enum DirectiveIntent {ADD, REVOKE, CLEAR_ALL}
 }

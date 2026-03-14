@@ -98,8 +98,6 @@ public class MediaDecisionEngine {
         this.geminiClient = Client.builder().apiKey(apiKey).build();
     }
 
-    // ── Public API ────────────────────────────────────────────────────────────
-
     /**
      * Proactive path — called before text generation.
      * Returns a decision synchronously so BotResponseService knows immediately
@@ -213,14 +211,11 @@ public class MediaDecisionEngine {
         MediaGroup group = scanSentiment(botReplyText, chatId);
         if (group == null) return MediaDecision.textOnly();
 
-        // For CASUAL: prefer sticker. For MESSAGE_COUNTER with high momentum: maybe GIF.
         boolean preferGif = state.momentum() >= 50 && roll() < 0.3;
         MediaType type = preferGif ? MediaType.GIF : MediaType.ST;
 
         return resolve(Mode.TEXT_THEN_MEDIA, type, group, longDelay());
     }
-
-    // ── Gemini sentiment scan ─────────────────────────────────────────────────
 
     private MediaGroup scanSentiment(String botReplyText, String chatId) {
         try {
@@ -275,7 +270,6 @@ public class MediaDecisionEngine {
         };
     }
 
-    // ── Resolution helpers ────────────────────────────────────────────────────
 
     private MediaDecision resolve(Mode mode, MediaType type, MediaGroup group, int delayMs) {
         String fileId = mediaStore.randomFileId(type, group);
@@ -287,10 +281,8 @@ public class MediaDecisionEngine {
         return new MediaDecision(mode, type, group, fileId, delayMs);
     }
 
-    // ── Group pickers ─────────────────────────────────────────────────────────
 
     private MediaType pickRoastType() {
-        // Stickers slightly more common than voice for roast
         double r = roll();
         if (r < 0.55) return MediaType.ST;
         if (r < 0.80) return MediaType.VOICE;
@@ -306,7 +298,6 @@ public class MediaDecisionEngine {
         return options[ThreadLocalRandom.current().nextInt(options.length)];
     }
 
-    // ── Timing ────────────────────────────────────────────────────────────────
 
     private int shortDelay() {
         return ThreadLocalRandom.current().nextInt(DELAY_SHORT_MIN, DELAY_SHORT_MAX + 1);
