@@ -33,6 +33,7 @@ bot:
   telegram:
     token: ${BOT_TOKEN:token}
     username: ${BOT_USERNAME:username}
+  name: ${BOT_NAME:Dony}
 
   gemini:
     api-key: ${GEMINI_API_KEY:key}

@@ -1,6 +1,7 @@
 package uz.shantajchi.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.send.*;
@@ -39,13 +40,21 @@ public class BotResponseService {
     private final GeminiService geminiService;
     private final TelegramClient telegramClient;
     private final MediaDecisionEngine mediaDecisionEngine;
+    private final ChatContextBuffer contextBuffer;
+    private final String botName;
 
     private static final double MIMIC_PROB = 0.20;
 
-    public BotResponseService(GeminiService geminiService, TelegramClient telegramClient, MediaDecisionEngine mediaDecisionEngine) {
+    public BotResponseService(GeminiService geminiService,
+                              TelegramClient telegramClient,
+                              MediaDecisionEngine mediaDecisionEngine,
+                              ChatContextBuffer contextBuffer,
+                              @Value("${bot.name:Dony}") String botName) {
         this.geminiService = geminiService;
         this.telegramClient = telegramClient;
         this.mediaDecisionEngine = mediaDecisionEngine;
+        this.contextBuffer = contextBuffer;
+        this.botName = botName;
     }
 
     public void handleDirectReply(Long groupId, Message incomingMsg) {
@@ -71,7 +80,8 @@ public class BotResponseService {
         });
     }
 
-    public void handleDirectMediaReply(Long groupId, Message incomingMsg, String senderName, String userMessage) {
+    public void handleDirectMediaReply(Long groupId, Message incomingMsg,
+                                       String senderName, String userMessage) {
         String chatId = incomingMsg.getChatId().toString();
         log.info("[BotResponse] Media+caption reply. chatId={} sender={}", chatId, senderName);
         sendChatAction(chatId);
@@ -92,8 +102,11 @@ public class BotResponseService {
     }
 
 
-    public void generateAndSend(Long groupId, String chatId, TriggerReason reason, ConversationState state) {
-        log.info("[BotResponse] Proactive. chatId={} reason={} state={}", chatId, reason, state.state());
+    public void generateAndSend(Long groupId, String chatId,
+                                TriggerReason reason,
+                                ConversationState state) {
+        log.info("[BotResponse] Proactive. chatId={} reason={} state={}",
+                chatId, reason, state.state());
 
         // Step 1: get media decision synchronously — this may tell us to skip Gemini
         MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason);
@@ -107,17 +120,22 @@ public class BotResponseService {
 
         // Step 3: generate text (maybe mimic mode)
         sendChatAction(chatId);
-        String reply = shouldMimic(state) ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant()) : geminiService.generateProactive(groupId, chatId, reason, state);
+        String reply = shouldMimic(state)
+                ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant())
+                : geminiService.generateProactive(groupId, chatId, reason, state);
 
         if (reply == null || reply.isBlank()) {
+            // Text generation failed but we might still have media queued
             if (decision.hasMedia()) sendMedia(chatId, decision);
             return;
         }
 
+        // Step 4: sequence delivery based on mode
         switch (decision.mode()) {
 
             case TEXT_THEN_MEDIA -> {
                 sendText(chatId, reply, null);
+                String finalReply = reply;
                 MediaDecision finalDecision = decision;
                 Thread.ofVirtual().start(() -> {
                     sleep(finalDecision.delayMs());
@@ -135,7 +153,6 @@ public class BotResponseService {
                 });
             }
 
-            // TEXT_ONLY (no media decided) — check if we need ambiguous async path
             default -> {
                 sendText(chatId, reply, null);
                 String finalReply = reply;
@@ -150,7 +167,6 @@ public class BotResponseService {
             }
         }
     }
-
 
     private void sendMedia(String chatId, MediaDecision decision) {
         if (!decision.hasMedia()) return;
@@ -178,13 +194,15 @@ public class BotResponseService {
         telegramClient.execute(SendVoice.builder().chatId(chatId).voice(new InputFile(fileId)).build());
     }
 
-
     public void sendText(String chatId, String text, Integer replyToMessageId) {
         if (text == null || text.isBlank()) return;
         try {
             SendMessage sendMessage = new SendMessage(chatId, text);
             if (replyToMessageId != null) sendMessage.setReplyToMessageId(replyToMessageId);
             telegramClient.execute(sendMessage);
+
+            // Push bot's own message into context so it can reference what it said
+            contextBuffer.push(chatId, botName, text, null);
         } catch (Exception e) {
             log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e.getMessage());
         }
