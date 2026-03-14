@@ -8,11 +8,7 @@ import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "owner_directives")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class OwnerDirective {
 
     @Id
@@ -32,9 +28,11 @@ public class OwnerDirective {
     @Column(name = "directive", nullable = false, columnDefinition = "TEXT")
     private String directive;
 
+    @Builder.Default
     @Column(name = "active", nullable = false)
     private Boolean active = true;
 
+    @Builder.Default
     @Column(name = "issued_at", nullable = false, updatable = false)
     private OffsetDateTime issuedAt = OffsetDateTime.now();
 

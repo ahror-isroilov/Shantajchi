@@ -45,6 +45,7 @@ public class MemberProfile {
     @Column(name = "joke_patterns", columnDefinition = "TEXT")
     private String jokePatterns;
 
+    @Builder.Default
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();
 

@@ -37,3 +37,4 @@ public class MemberQuote {
     @Column(name = "recorded_at", nullable = false)
     private OffsetDateTime recordedAt = OffsetDateTime.now();
 }
+

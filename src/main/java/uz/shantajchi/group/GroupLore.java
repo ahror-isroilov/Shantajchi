@@ -26,6 +26,7 @@ public class GroupLore {
     @Column(name = "type", nullable = false)
     private String type = "INSIDE_JOKE";
 
+    @Builder.Default
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();
 

@@ -7,11 +7,7 @@ import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "group_config")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class GroupConfig {
 
     @Id
@@ -23,9 +19,11 @@ public class GroupConfig {
             nullable = false, unique = true)
     private Group group;
 
+    @Builder.Default
     @Column(name = "bot_name", nullable = false)
     private String botName = "Shantajchi";
 
+    @Builder.Default
     @Column(name = "base_mood", nullable = false)
     private String baseMood = "neutral";
 
@@ -36,6 +34,7 @@ public class GroupConfig {
     @Column(name = "custom_prompt", columnDefinition = "TEXT")
     private String customPrompt;
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt = OffsetDateTime.now();
 
