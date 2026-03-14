@@ -2,7 +2,6 @@ package uz.shantajchi.group;
 
 import jakarta.persistence.*;
 import lombok.*;
-import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;
 
@@ -15,8 +14,8 @@ public class GroupLore {
     private GroupLoreId id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("groupId")
-    @JoinColumn(name = "group_id", referencedColumnName = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            insertable = false, updatable = false)
     private Group group;
 
     @Column(name = "summary", nullable = false, columnDefinition = "TEXT")

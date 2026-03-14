@@ -1,12 +1,5 @@
 package uz.shantajchi.bot;
 
-
-import jakarta.persistence.*;
-import lombok.*;
-import uz.shantajchi.group.Group;
-
-import java.time.OffsetDateTime;
-
 import jakarta.persistence.*;
 import lombok.*;
 import uz.shantajchi.group.Group;
@@ -22,8 +15,8 @@ public class MemberProfile {
     private MemberProfileId id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("groupId")
-    @JoinColumn(name = "group_id", referencedColumnName = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            insertable = false, updatable = false)
     private Group group;
 
     @Column(name = "name")

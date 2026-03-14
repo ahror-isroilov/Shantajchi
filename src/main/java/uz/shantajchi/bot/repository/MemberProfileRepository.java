@@ -11,6 +11,5 @@ import java.util.Optional;
 @Repository
 public interface MemberProfileRepository extends JpaRepository<MemberProfile, Long> {
     List<MemberProfile> findByIdGroupId(Long groupId);
-
     Optional<MemberProfile> findById(MemberProfileId id);
 }
