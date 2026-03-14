@@ -3,36 +3,50 @@ package uz.shantajchi.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.ActionType;
-import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.send.*;
+import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
-import uz.shantajchi.media.MediaGroup;
-import uz.shantajchi.media.MediaStore;
-import uz.shantajchi.media.MediaType;
+import uz.shantajchi.media.MediaDecision;
+import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * All bot output — text, media, and reactions — flows through here.
+ * <p>
+ * Sequence logic per path:
+ * <p>
+ * Direct reply (mention / reply-to-bot):
+ * 1. Generate text (Gemini)
+ * 2. Send text immediately
+ * 3. After text: ask MediaDecisionEngine for a contextual sticker (low prob, async)
+ * <p>
+ * Proactive (DecisionEngine-triggered):
+ * 1. Ask MediaDecisionEngine for a decision synchronously
+ * — if MEDIA_ONLY: skip Gemini, send media, done
+ * — otherwise: generate text (Gemini, maybe mimic mode)
+ * 2. Sequence text + media per MediaDecision.mode and delayMs
+ * <p>
+ * Media is dispatched via the private sendMedia() method — MediaSenderService
+ * tag-parsing is gone, this class owns the send calls directly.
+ */
 @Slf4j
 @Service
 public class BotResponseService {
 
     private final GeminiService geminiService;
-    private final MediaSenderService mediaSenderService;
-    private final MediaStore mediaStore;
     private final TelegramClient telegramClient;
+    private final MediaDecisionEngine mediaDecisionEngine;
 
-    public BotResponseService(GeminiService geminiService,
-                              MediaSenderService mediaSenderService,
-                              MediaStore mediaStore,
-                              TelegramClient telegramClient) {
+    private static final double MIMIC_PROB = 0.20;
+
+    public BotResponseService(GeminiService geminiService, TelegramClient telegramClient, MediaDecisionEngine mediaDecisionEngine) {
         this.geminiService = geminiService;
-        this.mediaSenderService = mediaSenderService;
-        this.mediaStore = mediaStore;
         this.telegramClient = telegramClient;
+        this.mediaDecisionEngine = mediaDecisionEngine;
     }
-
 
     public void handleDirectReply(Long groupId, Message incomingMsg) {
         String chatId = incomingMsg.getChatId().toString();
@@ -42,81 +56,135 @@ public class BotResponseService {
         log.info("[BotResponse] Direct reply. chatId={} sender={}", chatId, senderName);
         sendChatAction(chatId);
 
-        String raw = geminiService.generateReply(groupId, chatId, senderName, text);
-        String clean = mediaSenderService.extractCleanText(raw);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, text);
+        if (reply == null || reply.isBlank()) return;
 
-        if (!clean.isBlank()) sendText(chatId, clean, incomingMsg.getMessageId());
-        mediaSenderService.sendMediaIfPresent(chatId, raw);
+        sendText(chatId, reply, incomingMsg.getMessageId());
+
+        String finalReply = reply;
+        Thread.ofVirtual().start(() -> {
+            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId);
+            if (decision.hasMedia()) {
+                sleep(decision.delayMs());
+                sendMedia(chatId, decision);
+            }
+        });
     }
 
-
-    public void handleDirectMediaReply(Long groupId, Message incomingMsg,
-                                       String senderName, String userMessage) {
+    public void handleDirectMediaReply(Long groupId, Message incomingMsg, String senderName, String userMessage) {
         String chatId = incomingMsg.getChatId().toString();
         log.info("[BotResponse] Media+caption reply. chatId={} sender={}", chatId, senderName);
         sendChatAction(chatId);
 
-        String raw = geminiService.generateReply(groupId, chatId, senderName, userMessage);
-        String clean = mediaSenderService.extractCleanText(raw);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, userMessage);
+        if (reply == null || reply.isBlank()) return;
 
-        if (!clean.isBlank()) sendText(chatId, clean, incomingMsg.getMessageId());
-        mediaSenderService.sendMediaIfPresent(chatId, raw);
-    }
+        sendText(chatId, reply, incomingMsg.getMessageId());
 
-
-    public void generateAndSend(Long groupId, String chatId, TriggerReason reason) {
-        log.info("[BotResponse] Proactive. chatId={} reason={}", chatId, reason);
-        sendChatAction(chatId);
-
-        String raw = geminiService.generateProactive(groupId, chatId, reason);
-        String clean = mediaSenderService.extractCleanText(raw);
-
-        if (!clean.isBlank()) sendText(chatId, clean, null);
-        mediaSenderService.sendMediaIfPresent(chatId, raw);
-    }
-
-
-    /**
-     * Sends a sticker or GIF for the given group, chosen at random.
-     * Type preference: 60% sticker, 40% GIF.
-     * Falls back through: same-group other type → lmao group → silent give-up.
-     */
-    public void sendMediaOnly(String chatId, MediaGroup group) {
-        log.info("[BotResponse] Media-only. chatId={} group={}", chatId, group);
-
-        boolean preferSticker = ThreadLocalRandom.current().nextDouble() < 0.60;
-
-        // Try preferred type → other type in same group → lmao fallback
-        String[] fileIds = new String[3];
-        MediaType[] types = new MediaType[3];
-
-        types[0] = preferSticker ? MediaType.ST : MediaType.GIF;
-        types[1] = preferSticker ? MediaType.GIF : MediaType.ST;
-        types[2] = preferSticker ? MediaType.ST : MediaType.GIF;
-
-        fileIds[0] = mediaStore.randomFileId(types[0], group);
-        fileIds[1] = fileIds[0] == null ? mediaStore.randomFileId(types[1], group) : null;
-        fileIds[2] = (fileIds[0] == null && fileIds[1] == null)
-                ? mediaStore.randomFileId(types[2], MediaGroup.lmao) : null;
-
-        for (int i = 0; i < 3; i++) {
-            if (fileIds[i] != null) {
-                mediaSenderService.sendFileId(chatId, types[i], fileIds[i], group);
-                return;
+        String finalReply = reply;
+        Thread.ofVirtual().start(() -> {
+            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId);
+            if (decision.hasMedia()) {
+                sleep(decision.delayMs());
+                sendMedia(chatId, decision);
             }
+        });
+    }
+
+
+    public void generateAndSend(Long groupId, String chatId, TriggerReason reason, ConversationState state) {
+        log.info("[BotResponse] Proactive. chatId={} reason={} state={}", chatId, reason, state.state());
+
+        // Step 1: get media decision synchronously — this may tell us to skip Gemini
+        MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason);
+
+        // Step 2: MEDIA_ONLY — skip Gemini entirely
+        if (decision.isMediaOnly()) {
+            log.info("[BotResponse] MEDIA_ONLY — skipping Gemini for chatId={}", chatId);
+            sendMedia(chatId, decision);
+            return;
         }
 
-        log.warn("[BotResponse] Media-only: no file found for group={}", group);
+        // Step 3: generate text (maybe mimic mode)
+        sendChatAction(chatId);
+        String reply = shouldMimic(state) ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant()) : geminiService.generateProactive(groupId, chatId, reason, state);
+
+        if (reply == null || reply.isBlank()) {
+            if (decision.hasMedia()) sendMedia(chatId, decision);
+            return;
+        }
+
+        switch (decision.mode()) {
+
+            case TEXT_THEN_MEDIA -> {
+                sendText(chatId, reply, null);
+                MediaDecision finalDecision = decision;
+                Thread.ofVirtual().start(() -> {
+                    sleep(finalDecision.delayMs());
+                    sendMedia(chatId, finalDecision);
+                });
+            }
+
+            case MEDIA_THEN_TEXT -> {
+                sendMedia(chatId, decision);
+                String finalReply = reply;
+                int delay = decision.delayMs();
+                Thread.ofVirtual().start(() -> {
+                    sleep(delay);
+                    sendText(chatId, finalReply, null);
+                });
+            }
+
+            // TEXT_ONLY (no media decided) — check if we need ambiguous async path
+            default -> {
+                sendText(chatId, reply, null);
+                String finalReply = reply;
+                ConversationState finalState = state;
+                Thread.ofVirtual().start(() -> {
+                    MediaDecision async = mediaDecisionEngine.decideAmbiguous(finalReply, chatId, finalState);
+                    if (async.hasMedia()) {
+                        sleep(async.delayMs());
+                        sendMedia(chatId, async);
+                    }
+                });
+            }
+        }
+    }
+
+
+    private void sendMedia(String chatId, MediaDecision decision) {
+        if (!decision.hasMedia()) return;
+        try {
+            switch (decision.type()) {
+                case ST -> sendSticker(chatId, decision.fileId());
+                case GIF -> sendGif(chatId, decision.fileId());
+                case VOICE -> sendVoice(chatId, decision.fileId());
+            }
+            log.info("[BotResponse] Sent {} {} to {}", decision.type(), decision.group(), chatId);
+        } catch (Exception e) {
+            log.error("[BotResponse] sendMedia failed type={} group={}: {}", decision.type(), decision.group(), e.getMessage());
+        }
+    }
+
+    private void sendSticker(String chatId, String fileId) throws Exception {
+        telegramClient.execute(SendSticker.builder().chatId(chatId).sticker(new InputFile(fileId)).build());
+    }
+
+    private void sendGif(String chatId, String fileId) throws Exception {
+        telegramClient.execute(SendVideo.builder().chatId(chatId).video(new InputFile(fileId)).build());
+    }
+
+    private void sendVoice(String chatId, String fileId) throws Exception {
+        telegramClient.execute(SendVoice.builder().chatId(chatId).voice(new InputFile(fileId)).build());
     }
 
 
     public void sendText(String chatId, String text, Integer replyToMessageId) {
         if (text == null || text.isBlank()) return;
         try {
-            SendMessage.SendMessageBuilder builder = SendMessage.builder()
-                    .chatId(chatId).text(text);
-            if (replyToMessageId != null) builder.replyToMessageId(replyToMessageId);
-            telegramClient.execute(builder.build());
+            SendMessage sendMessage = new SendMessage(chatId, text);
+            if (replyToMessageId != null) sendMessage.setReplyToMessageId(replyToMessageId);
+            telegramClient.execute(sendMessage);
         } catch (Exception e) {
             log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e.getMessage());
         }
@@ -124,10 +192,25 @@ public class BotResponseService {
 
     public void sendChatAction(String chatId) {
         try {
-            telegramClient.execute(SendChatAction.builder()
-                    .chatId(chatId).action(ActionType.TYPING.toString()).build());
+            telegramClient.execute(SendChatAction.builder().chatId(chatId).action(ActionType.TYPING.toString()).build());
         } catch (Exception e) {
             log.debug("[BotResponse] sendChatAction failed: {}", e.getMessage());
+        }
+    }
+
+    private boolean shouldMimic(ConversationState state) {
+        if (state == null) return false;
+        if (state.hotParticipant() == null || state.hotParticipant().isBlank()) return false;
+        if (state.is("DEAD") || state.is("CASUAL")) return false;
+        return ThreadLocalRandom.current().nextDouble() < MIMIC_PROB;
+    }
+
+    private void sleep(int ms) {
+        if (ms <= 0) return;
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

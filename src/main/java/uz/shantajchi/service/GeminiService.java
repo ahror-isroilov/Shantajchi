@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import uz.shantajchi.bot.service.ContextAssemblyService;
+import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.List;
@@ -37,38 +38,57 @@ public class GeminiService {
     public String generateReply(Long groupId, String chatId,
                                 String senderName, String userMessage) {
         log.info("[Gemini] Reply. group={} sender={}", groupId, senderName);
-
-        List<Content> contents = List.of(
-                Content.builder()
-                        .role("user")
-                        .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
-                        .build()
-        );
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
+                .build());
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
                 buildConfig(contextAssembly.assembleForReply(groupId, chatId))
         );
-
         return extractText(response);
     }
 
-    public String generateProactive(Long groupId, String chatId, TriggerReason reason) {
+    public String generateProactive(Long groupId, String chatId,
+                                    TriggerReason reason,
+                                    ConversationState state) {
         log.info("[Gemini] Proactive. group={} reason={}", groupId, reason);
-
-        List<Content> contents = List.of(
-                Content.builder()
-                        .role("user")
-                        .parts(List.of(Part.fromText(
-                                "Respond now based on the task in your instructions.")))
-                        .build()
-        );
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
+                .build());
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
-                buildConfig(contextAssembly.assembleForProactive(groupId, chatId, reason))
+                buildConfig(contextAssembly.assembleForProactive(groupId, chatId, reason, state))
         );
+        return extractText(response);
+    }
 
+    public String generateMimic(Long groupId, String chatId,
+                                TriggerReason reason,
+                                ConversationState state,
+                                String mimicTarget) {
+        log.info("[Gemini] Mimic. group={} target={}", groupId, mimicTarget);
+
+        String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget);
+
+        String taskHint = reason != null
+                ? "\n\n[TASK — what to do right now]\n"
+                + resolveShortTask(reason, state)
+                + "\n[END TASK]"
+                : "";
+
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
+                .build());
+
+        GenerateContentResponse response = geminiClient.models.generateContent(
+                modelId, contents,
+                buildConfig(systemPrompt + taskHint)
+        );
         return extractText(response);
     }
 
@@ -86,5 +106,20 @@ public class GeminiService {
         if (response == null) return "";
         String text = response.text();
         return text != null ? text.trim() : "";
+    }
+
+    private String resolveShortTask(TriggerReason reason, ConversationState state) {
+        return switch (reason) {
+            case DRAMA_HEAT -> "Join the roast or heated argument. 1-2 sentences. Sharp.";
+            case JOINT_LAUGH -> "Add to the laugh. 1 sentence. No explaining the joke.";
+            case BUILDING -> {
+                String who = (state != null && state.hotParticipant() != null)
+                        ? " Engage with " + state.hotParticipant() + " directly." : "";
+                yield "Energy is building." + who + " Jump in. 1 sentence.";
+            }
+            case MESSAGE_COUNTER -> "Drop a hot take or random observation. 1 sentence.";
+            case SILENCE_WAKER -> "Wake the dead chat. Short. Unexpected. No opener.";
+            default -> "Say something. Make it count.";
+        };
     }
 }

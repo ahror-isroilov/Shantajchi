@@ -2,6 +2,8 @@ package uz.shantajchi.group;
 
 import jakarta.persistence.*;
 import lombok.*;
+import uz.shantajchi.group.Group;
+
 import java.time.OffsetDateTime;
 
 @Entity
@@ -19,6 +21,11 @@ public class GroupLore {
 
     @Column(name = "summary", nullable = false, columnDefinition = "TEXT")
     private String summary;
+
+    // INSIDE_JOKE | RECURRING_DRAMA | CATCHPHRASE | GROUP_DYNAMIC
+    @Builder.Default
+    @Column(name = "type", nullable = false)
+    private String type = "INSIDE_JOKE";
 
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();

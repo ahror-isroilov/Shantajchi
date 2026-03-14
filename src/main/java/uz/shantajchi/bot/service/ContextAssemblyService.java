@@ -4,13 +4,27 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.ChatContextBuffer;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.List;
 import java.util.StringJoiner;
-import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * Assembles the full system-prompt context that GeminiService sends on every call.
+ *
+ * Step order:
+ *   1. Static personality (system-prompt.txt)
+ *   2. Owner directives
+ *   3. Bot mood + energy
+ *   4. Member profiles (with speech styles + quote samples)
+ *   5. Group lore
+ *   6. ConversationState snapshot
+ *   7. Last 50 messages (with timestamps + reply threading)
+ *   8. Task instruction  ← proactive only
+ *   9. Mimic overlay     ← injected when mimic mode is active
+ */
 @Slf4j
 @Service
 public class ContextAssemblyService {
@@ -28,38 +42,60 @@ public class ContextAssemblyService {
             MemberKnowledgeService memberKnowledgeService,
             ChatContextBuffer contextBuffer
     ) {
-        this.systemPrompt          = systemPrompt;
-        this.directiveService      = directiveService;
-        this.botMoodService        = botMoodService;
+        this.systemPrompt           = systemPrompt;
+        this.directiveService       = directiveService;
+        this.botMoodService         = botMoodService;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.contextBuffer         = contextBuffer;
+        this.contextBuffer          = contextBuffer;
     }
+
+    // ── Public API ────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public String assembleForReply(Long groupId, String chatId) {
-        return assemble(groupId, chatId, null);
+        return assemble(groupId, chatId, null, null, null);
     }
 
     @Transactional(readOnly = true)
-    public String assembleForProactive(Long groupId, String chatId, TriggerReason reason) {
-        return assemble(groupId, chatId, reason);
+    public String assembleForProactive(Long groupId, String chatId,
+                                       TriggerReason reason,
+                                       ConversationState state) {
+        return assemble(groupId, chatId, reason, state, null);
     }
 
-    private String assemble(Long groupId, String chatId, TriggerReason reason) {
+    /**
+     * Mimic-mode variant. Injects a style overlay at the end asking the bot
+     * to pattern its response after the hot participant's writing style.
+     *
+     * @param mimicTarget  display name of the person to mimic
+     */
+    @Transactional(readOnly = true)
+    public String assembleForMimicReply(Long groupId, String chatId,
+                                        String mimicTarget) {
+        return assemble(groupId, chatId, null, null, mimicTarget);
+    }
+
+    // ── Core assembly ─────────────────────────────────────────────────────────
+
+    private String assemble(Long groupId, String chatId,
+                            TriggerReason reason,
+                            ConversationState state,
+                            String mimicTarget) {
+
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. Static personality (includes media tag format + group list)
+        // 1. Static personality
         sj.add(systemPrompt);
 
         // 2. Owner directives
         String directives = directiveService.buildDirectiveBlock(groupId);
         if (!directives.isBlank()) sj.add(directives);
 
-        // 3. Bot mood + energy
+        // 3. Bot mood
         String mood = botMoodService.buildMoodBlock(groupId);
         if (!mood.isBlank()) sj.add(mood);
 
-        // 4. Member profiles
+        // 4. Member profiles (now includes speech styles + real quote samples)
         MemberKnowledgeService.KnowledgeContext knowledge =
                 memberKnowledgeService.buildKnowledgeContext(groupId);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
@@ -67,7 +103,13 @@ public class ContextAssemblyService {
         // 5. Group lore
         if (!knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 6. Last 50 messages from the group — always included
+        // 6. ConversationState snapshot — gives Gemini live situational awareness
+        if (state != null) {
+            String stateBlock = buildStateBlock(state);
+            if (!stateBlock.isBlank()) sj.add(stateBlock);
+        }
+
+        // 7. Recent conversation (50 messages, with timestamps + reply threading)
         List<String> recent = contextBuffer.getRecentMessages(chatId, 50);
         if (!recent.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
@@ -76,30 +118,67 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 7. Task instruction — proactive only
+        // 8. Task instruction — proactive path only
         if (reason != null) {
-            sj.add(buildTaskInstruction(reason));
+            sj.add(buildTaskInstruction(reason, state));
         }
 
-        // 8. Contextual media nudge — injected dynamically based on situation
-        String mediaNudge = buildMediaNudge(reason);
-        if (mediaNudge != null) sj.add(mediaNudge);
+        // 9. Mimic overlay — only when BotResponseService decides to activate it
+        if (mimicTarget != null && !mimicTarget.isBlank()) {
+            sj.add(buildMimicOverlay(mimicTarget));
+        }
 
         String result = sj.toString();
-        log.debug("[Context] Assembled {} chars for group={} path={}",
-                result.length(), groupId, reason == null ? "reply" : "proactive");
+        log.debug("[Context] Assembled {} chars for group={} path={} mimic={}",
+                result.length(), groupId,
+                reason == null ? "reply" : "proactive",
+                mimicTarget != null ? mimicTarget : "off");
         return result;
     }
 
-    // ── Task instructions ─────────────────────────────────────────────────────
+    // ── Block builders ────────────────────────────────────────────────────────
 
-    private String buildTaskInstruction(TriggerReason reason) {
+    private String buildStateBlock(ConversationState state) {
+        if (state.state().equals("CASUAL") && state.momentum() == 0) return "";
+
+        StringBuilder sb = new StringBuilder("[CURRENT CONVERSATION STATE]\n");
+        sb.append("State: ").append(state.state()).append("\n");
+        sb.append("Momentum: ").append(state.momentum()).append("/100\n");
+
+        if (state.topic() != null && !state.topic().isBlank())
+            sb.append("Topic right now: ").append(state.topic()).append("\n");
+
+        if (state.hotParticipant() != null && !state.hotParticipant().isBlank())
+            sb.append("Driving the energy: ").append(state.hotParticipant()).append("\n");
+
+        if (state.joinReason() != null && !state.joinReason().isBlank())
+            sb.append("Why you should join: ").append(state.joinReason()).append("\n");
+
+        sb.append("[END CONVERSATION STATE]");
+        return sb.toString();
+    }
+
+    private String buildTaskInstruction(TriggerReason reason, ConversationState state) {
         String instruction = switch (reason) {
+
             case DRAMA_HEAT -> """
-                    There is a roast or argument heating up in the group. \
-                    This is your moment — jump in hard. \
-                    Pick a side, escalate it, or mock everyone involved equally. \
-                    1-2 sentences max. Dark humor welcome. Uzbek street slang.""";
+                    There is a roast or heated argument going on. \
+                    Jump in hard — pick a side, escalate it, or mock everyone equally. \
+                    1-2 sentences. Dark humor welcome. Pure Uzbek street slang.""";
+
+            case JOINT_LAUGH -> """
+                    The whole group is laughing together. \
+                    Add to the laugh — throw in a one-liner, pile on the joke, \
+                    or make it even more absurd. \
+                    1 sentence max. Do NOT explain the joke.""";
+
+            case BUILDING -> {
+                String extra = (state != null && state.hotParticipant() != null)
+                        ? " " + state.hotParticipant() + " is driving it — engage with them directly."
+                        : "";
+                yield "Conversation energy is building toward something." + extra
+                        + " Jump in before it peaks. 1 sentence. Confident, sharp.";
+            }
 
             case MESSAGE_COUNTER -> """
                     You feel like saying something. \
@@ -109,7 +188,7 @@ public class ContextAssemblyService {
 
             case SILENCE_WAKER -> """
                     The group has been dead silent. You hate silence. \
-                    Wake it up — no greeting, just dive straight into something. \
+                    Wake it up — no greeting, just dive straight in. \
                     Call someone out, ask a chaotic question, say something that will \
                     make at least one person respond out of confusion or annoyance. \
                     Short. Unexpected. No "salom" or any opener.""";
@@ -120,59 +199,14 @@ public class ContextAssemblyService {
         return "[TASK — what to do right now]\n" + instruction + "\n[END TASK]";
     }
 
-
-    /**
-     * Returns a short situational hint telling Gemini which media group fits
-     * the current moment — or null (no nudge) ~40% of the time so media stays rare.
-     *
-     * Rules:
-     * - Proactive drama → push spicy groups (roast, clown, wtf)
-     * - Proactive silence → push ambient groups (awkward, weird, npc)
-     * - Proactive counter → small random chance, any group
-     * - Direct reply → small random chance, any group
-     * - Never tells Gemini to "always" add media — phrased as an option
-     */
-    private String buildMediaNudge(TriggerReason reason) {
-        double roll = ThreadLocalRandom.current().nextDouble();
-
-        if (reason == TriggerReason.DRAMA_HEAT) {
-            if (roll > 0.70) return null;
-            return """
-                    [MEDIA HINT]
-                    The chat is heated right now. If your reply is a roast or you're \
-                    calling someone out, a sticker can land harder than words. \
-                    Good fits: [ST:roast] [ST:clown] [ST:award] [GIF:wtf] [GIF:lmao] [VOICE:roast] [VOICE:clown]
-                    Optional — only use it if it genuinely fits. One tag, end of reply.
-                    [END MEDIA HINT]""";
-        }
-
-        if (reason == TriggerReason.SILENCE_WAKER) {
-            if (roll > 0.50) return null;
-            return """
-                    [MEDIA HINT]
-                    The group is completely silent. Dropping a GIF or sticker out of \
-                    nowhere with no text can be funnier than anything you could write. \
-                    Good fits: [GIF:awkward] [GIF:weird] [ST:npc] [ST:sad] [VOICE:awkward] [VOICE:weird]
-                    Optional — only if it feels right. Or just send text. One tag max.
-                    [END MEDIA HINT]""";
-        }
-
-        if (reason == TriggerReason.MESSAGE_COUNTER) {
-            if (roll > 0.25) return null;
-            return """
-                    [MEDIA HINT]
-                    You can end your reply with a voice or sticker or GIF if the moment calls \
-                    for it — or send just a sticker with no text at all. \
-                    Use whatever group fits the vibe. One tag, end of reply.
-                    [END MEDIA HINT]""";
-        }
-
-        if (roll > 0.20) return null;
+    private String buildMimicOverlay(String targetName) {
         return """
-                [MEDIA HINT]
-                If your reply is short enough that a voice would say the rest, \
-                add one at the end — or reply with only a voice or sticker and no text. \
-                Use whatever group fits. One tag max, always last.
-                [END MEDIA HINT]""";
+                [STYLE OVERLAY — apply for THIS response only]
+                Pattern your message after how %s actually writes. \
+                Use their sentence length, their slang, their punctuation habits. \
+                Look at the quote samples in the member profiles above for reference. \
+                Do NOT announce you are mimicking anyone — just write like them naturally.
+                [END STYLE OVERLAY]
+                """.formatted(targetName);
     }
 }
