@@ -14,18 +14,21 @@ import java.time.OffsetDateTime;
 @AllArgsConstructor
 @Builder
 public class OwnerDirective {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", nullable = false)
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id", nullable = false)
     private Group group;
 
     @Column(name = "owner_id", nullable = false)
     private Long ownerId;
+
     @Column(name = "raw_text", nullable = false, columnDefinition = "TEXT")
     private String rawText;
+
     @Column(name = "directive", nullable = false, columnDefinition = "TEXT")
     private String directive;
 
@@ -34,6 +37,7 @@ public class OwnerDirective {
 
     @Column(name = "issued_at", nullable = false, updatable = false)
     private OffsetDateTime issuedAt = OffsetDateTime.now();
+
     @Column(name = "expires_at")
     private OffsetDateTime expiresAt;
 

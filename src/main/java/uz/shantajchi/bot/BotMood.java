@@ -6,6 +6,7 @@ import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;
 
+
 @Entity
 @Table(name = "bot_mood")
 @Getter
@@ -14,18 +15,21 @@ import java.time.OffsetDateTime;
 @AllArgsConstructor
 @Builder
 public class BotMood {
+
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @Column(name = "group_id")
+    private Long groupId;
 
     @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", nullable = false, unique = true)
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            insertable = false, updatable = false)
     private Group group;
 
     @Column(name = "mood", nullable = false)
     private String mood = "neutral";
 
     @Column(name = "energy", nullable = false)
+    @Builder.Default
     private Short energy = 60;
 
     @Column(name = "reason", columnDefinition = "TEXT")

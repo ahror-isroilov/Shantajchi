@@ -23,7 +23,7 @@ public class MemberProfile {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @MapsId("groupId")
-    @JoinColumn(name = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id")
     private Group group;
 
     @Column(name = "name")

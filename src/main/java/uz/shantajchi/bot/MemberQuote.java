@@ -7,13 +7,7 @@ import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;
 
-/**
- * Stores up to 5 verbatim message samples per group member.
- * Used to give Gemini real writing examples when mimic mode fires.
- * <p>
- * KnowledgeUpdateService inserts here and prunes to MAX_QUOTES_PER_MEMBER
- * after each insert using a delete-oldest query.
- */
+
 @Entity
 @Table(name = "member_quotes",
         indexes = @Index(name = "idx_member_quotes_group_user",
@@ -30,7 +24,7 @@ public class MemberQuote {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", nullable = false)
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id", nullable = false)
     private Group group;
 
     @Column(name = "user_id", nullable = false)

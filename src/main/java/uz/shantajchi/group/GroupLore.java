@@ -16,13 +16,12 @@ public class GroupLore {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @MapsId("groupId")
-    @JoinColumn(name = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id")
     private Group group;
 
     @Column(name = "summary", nullable = false, columnDefinition = "TEXT")
     private String summary;
 
-    // INSIDE_JOKE | RECURRING_DRAMA | CATCHPHRASE | GROUP_DYNAMIC
     @Builder.Default
     @Column(name = "type", nullable = false)
     private String type = "INSIDE_JOKE";
