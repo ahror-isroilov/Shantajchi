@@ -13,7 +13,7 @@ import java.util.Optional;
 @Repository
 public interface BotMoodRepository extends JpaRepository<BotMood, Long> {
 
-    Optional<BotMood> findByGroupGroupId(Long groupId);
+    Optional<BotMood> findByGroupId(Long groupId);
 
     @Modifying
     @Transactional

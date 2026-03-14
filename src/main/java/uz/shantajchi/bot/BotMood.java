@@ -15,11 +15,6 @@ public class BotMood {
     @Column(name = "group_id")
     private Long groupId;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
-            insertable = false, updatable = false)
-    private Group group;
-
     @Builder.Default
     @Column(name = "mood", nullable = false)
     private String mood = "neutral";
@@ -40,3 +35,4 @@ public class BotMood {
         updatedAt = OffsetDateTime.now();
     }
 }
+ 

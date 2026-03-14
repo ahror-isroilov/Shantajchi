@@ -19,15 +19,17 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class GroupService {
 
-    private final GroupRepository groupRepository;
+    private final GroupRepository       groupRepository;
     private final GroupConfigRepository groupConfigRepository;
-    private final BotMoodRepository botMoodRepository;
+    private final BotMoodRepository     botMoodRepository;
 
     @Transactional
     public void onBotAdded(Chat chat, Long addedBy) {
-        Long groupId = chat.getId();
-        String title = chat.getTitle();
+        Long   groupId = chat.getId();
+        String title   = chat.getTitle();
 
+        // Use findByGroupId — NOT findById. findById looks up groups.id (surrogate).
+        // The Telegram chat ID lives in groups.group_id.
         Optional<Group> existing = groupRepository.findByGroupId(groupId);
 
         if (existing.isPresent()) {
@@ -60,12 +62,10 @@ public class GroupService {
         groupConfigRepository.saveAndFlush(config);
 
         BotMood mood = BotMood.builder()
-                .groupId(groupId)   // @Id field — the Telegram chat ID directly
-                .group(group)
+                .groupId(groupId)
                 .mood("neutral")
                 .energy((short) 60)
                 .reason("Just joined the group.")
-                .updatedAt(OffsetDateTime.now())
                 .build();
         botMoodRepository.save(mood);
 
