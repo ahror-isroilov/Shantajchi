@@ -45,7 +45,7 @@ public class GeminiService {
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
-                buildConfig(contextAssembly.assembleForReply(groupId, chatId))
+                buildConfig(contextAssembly.assembleForReply(groupId, chatId, senderName))
         );
         return extractText(response);
     }
@@ -91,6 +91,7 @@ public class GeminiService {
         );
         return extractText(response);
     }
+
 
     private GenerateContentConfig buildConfig(String systemPrompt) {
         return GenerateContentConfig.builder()

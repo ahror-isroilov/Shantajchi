@@ -4,8 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.ChatContextBuffer;
+import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.List;
@@ -13,103 +13,88 @@ import java.util.StringJoiner;
 
 /**
  * Assembles the full system-prompt context that GeminiService sends on every call.
- *
+ * <p>
  * Step order:
- *   1. Static personality (system-prompt.txt)
- *   2. Owner directives
- *   3. Bot mood + energy
- *   4. Member profiles (with speech styles + quote samples)
- *   5. Group lore
- *   6. ConversationState snapshot
- *   7. Last 50 messages (with timestamps + reply threading)
- *   8. Task instruction  ← proactive only
- *   9. Mimic overlay     ← injected when mimic mode is active
+ * 1. Static personality (system-prompt.txt)
+ * 2. Owner directives
+ * 3. Bot mood + energy
+ * 4. Member profiles (with speech styles + quote samples)
+ * 5. Group lore
+ * 6. ConversationState snapshot
+ * 7. Last 50 messages (with timestamps + reply threading)
+ * 8. Task instruction  ← proactive only
+ * 9. Mimic overlay     ← injected when mimic mode is active
  */
 @Slf4j
 @Service
 public class ContextAssemblyService {
 
-    private final String                 systemPrompt;
-    private final OwnerDirectiveService  directiveService;
-    private final BotMoodService         botMoodService;
+    private final String systemPrompt;
+    private final OwnerDirectiveService directiveService;
+    private final BotMoodService botMoodService;
     private final MemberKnowledgeService memberKnowledgeService;
-    private final ChatContextBuffer      contextBuffer;
+    private final ChatContextBuffer contextBuffer;
 
-    public ContextAssemblyService(
-            @Qualifier("systemPrompt") String systemPrompt,
-            OwnerDirectiveService directiveService,
-            BotMoodService botMoodService,
-            MemberKnowledgeService memberKnowledgeService,
-            ChatContextBuffer contextBuffer
-    ) {
-        this.systemPrompt           = systemPrompt;
-        this.directiveService       = directiveService;
-        this.botMoodService         = botMoodService;
+    public ContextAssemblyService(@Qualifier("systemPrompt") String systemPrompt, OwnerDirectiveService directiveService, BotMoodService botMoodService, MemberKnowledgeService memberKnowledgeService, ChatContextBuffer contextBuffer) {
+        this.systemPrompt = systemPrompt;
+        this.directiveService = directiveService;
+        this.botMoodService = botMoodService;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.contextBuffer          = contextBuffer;
+        this.contextBuffer = contextBuffer;
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public String assembleForReply(Long groupId, String chatId) {
-        return assemble(groupId, chatId, null, null, null);
+    public String assembleForReply(Long groupId, String chatId, String senderName) {
+        return assemble(groupId, chatId, null, null, null, senderName);
     }
 
     @Transactional(readOnly = true)
-    public String assembleForProactive(Long groupId, String chatId,
-                                       TriggerReason reason,
-                                       ConversationState state) {
-        return assemble(groupId, chatId, reason, state, null);
+    public String assembleForProactive(Long groupId, String chatId, TriggerReason reason, ConversationState state) {
+        return assemble(groupId, chatId, reason, state, null, null);
     }
 
-    /**
-     * Mimic-mode variant. Injects a style overlay at the end asking the bot
-     * to pattern its response after the hot participant's writing style.
-     *
-     * @param mimicTarget  display name of the person to mimic
-     */
     @Transactional(readOnly = true)
-    public String assembleForMimicReply(Long groupId, String chatId,
-                                        String mimicTarget) {
-        return assemble(groupId, chatId, null, null, mimicTarget);
+    public String assembleForMimicReply(Long groupId, String chatId, String mimicTarget) {
+        return assemble(groupId, chatId, null, null, mimicTarget, null);
     }
 
     // ── Core assembly ─────────────────────────────────────────────────────────
 
-    private String assemble(Long groupId, String chatId,
-                            TriggerReason reason,
-                            ConversationState state,
-                            String mimicTarget) {
+    private String assemble(Long groupId, String chatId, TriggerReason reason, ConversationState state, String mimicTarget, String senderName) {
 
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. Static personality
+        // 1. Static personality — never changes, always the cache prefix anchor
         sj.add(systemPrompt);
 
-        // 2. Owner directives
+        // 2. Owner directives — changes rarely (only when owner issues a command)
         String directives = directiveService.buildDirectiveBlock(groupId);
         if (!directives.isBlank()) sj.add(directives);
 
-        // 3. Bot mood
+        // 3. Member profiles — changes every ~50 messages (knowledge extraction)
+        MemberKnowledgeService.KnowledgeContext knowledge = memberKnowledgeService.buildKnowledgeContext(groupId);
+        if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
+
+        // 4. Group lore — changes every ~50 messages alongside member profiles
+        if (!knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
+
+        // ── Everything above this line is the stable prefix for implicit caching ──
+        // Gemini caches tokens with a common prefix automatically (75% discount).
+        // Keep all frequently-changing content BELOW here.
+
+        // 5. Bot mood — changes every message, must come after the stable prefix
         String mood = botMoodService.buildMoodBlock(groupId);
         if (!mood.isBlank()) sj.add(mood);
 
-        // 4. Member profiles (now includes speech styles + real quote samples)
-        MemberKnowledgeService.KnowledgeContext knowledge =
-                memberKnowledgeService.buildKnowledgeContext(groupId);
-        if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
-
-        // 5. Group lore
-        if (!knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
-
-        // 6. ConversationState snapshot — gives Gemini live situational awareness
+        // 6. ConversationState snapshot — updated every 15 messages
         if (state != null) {
             String stateBlock = buildStateBlock(state);
             if (!stateBlock.isBlank()) sj.add(stateBlock);
         }
 
-        // 7. Recent conversation (50 messages, with timestamps + reply threading)
+        // 7. Recent conversation — changes on every message
         List<String> recent = contextBuffer.getRecentMessages(chatId, 50);
         if (!recent.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
@@ -118,21 +103,24 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 8. Task instruction — proactive path only
+        // 8. Current sender — tells Gemini exactly who sent this message so
+        //    user-targeted directives ("insult Asadbek", "ignore Matjon") resolve correctly
+        if (senderName != null && !senderName.isBlank()) {
+            sj.add("[CURRENT MESSAGE FROM]: " + senderName);
+        }
+
+        // 9. Task instruction — proactive path only
         if (reason != null) {
             sj.add(buildTaskInstruction(reason, state));
         }
 
-        // 9. Mimic overlay — only when BotResponseService decides to activate it
+        // 10. Mimic overlay — only when BotResponseService decides to activate it
         if (mimicTarget != null && !mimicTarget.isBlank()) {
             sj.add(buildMimicOverlay(mimicTarget));
         }
 
         String result = sj.toString();
-        log.debug("[Context] Assembled {} chars for group={} path={} mimic={}",
-                result.length(), groupId,
-                reason == null ? "reply" : "proactive",
-                mimicTarget != null ? mimicTarget : "off");
+        log.debug("[Context] Assembled {} chars for group={} path={} mimic={}", result.length(), groupId, reason == null ? "reply" : "proactive", mimicTarget != null ? mimicTarget : "off");
         return result;
     }
 
@@ -173,11 +161,8 @@ public class ContextAssemblyService {
                     1 sentence max. Do NOT explain the joke.""";
 
             case BUILDING -> {
-                String extra = (state != null && state.hotParticipant() != null)
-                        ? " " + state.hotParticipant() + " is driving it — engage with them directly."
-                        : "";
-                yield "Conversation energy is building toward something." + extra
-                        + " Jump in before it peaks. 1 sentence. Confident, sharp.";
+                String extra = (state != null && state.hotParticipant() != null) ? " " + state.hotParticipant() + " is driving it — engage with them directly." : "";
+                yield "Conversation energy is building toward something." + extra + " Jump in before it peaks. 1 sentence. Confident, sharp.";
             }
 
             case MESSAGE_COUNTER -> """

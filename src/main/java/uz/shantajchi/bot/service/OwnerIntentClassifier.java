@@ -18,10 +18,10 @@ import java.util.List;
 @Service
 public class OwnerIntentClassifier {
 
-    private final Client geminiClient;
+    private final Client                geminiClient;
     private final OwnerDirectiveService directiveService;
-    private final ObjectMapper objectMapper;
-    private final String modelId;
+    private final ObjectMapper          objectMapper;
+    private final String                modelId;
 
     public OwnerIntentClassifier(
             OwnerDirectiveService directiveService,
@@ -30,9 +30,9 @@ public class OwnerIntentClassifier {
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveService = directiveService;
-        this.objectMapper = objectMapper;
-        this.modelId = modelId;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.objectMapper     = objectMapper;
+        this.modelId          = modelId;
+        this.geminiClient     = Client.builder().apiKey(apiKey).build();
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -46,27 +46,37 @@ public class OwnerIntentClassifier {
             - CLEAR_ALL — owner wants to wipe all previous rules and start fresh
             - NONE      — not a directive, owner is just chatting
             
-            ADD examples:
+            "ADD" examples:
             - "stop roasting everyone"
             - "don't respond so often today"
             - "be more aggressive now"
             - "only speak Uzbek"
-            - "10 minutga hamma narsaga ha de"
+            - "5 minutga hamma narsaga ha de"
             - "speak only Russian for the next 2 hours"
-            - "be very angry for 5 minutes"
+            - "insult @user4 for 5 minutes without any reason"
+            - "ignore everything Davron says"
             
-            REVOKE examples:
+            When the directive targets a specific person (by @username or display name),
+            include their name explicitly in the normalized directive.
+            Example: "insult @user4 for 5 minutes" → "Insult user4 without any reason whenever they write something"
+            Example: "be nicer to Asadbek" → "Be nice and friendly to Asadbek"
+            Example: "ignore Matjon" → "Ignore everything Matjon says, do not respond to him"
+            
+            "REVOKE" examples:
             - "ok you can roast again"
             - "stop being quiet, you can respond normally now"
+            - "forget what I said about Asadbek"
             
-            CLEAR_ALL examples:
+            "CLEAR_ALL" examples:
             - "forget all my previous instructions"
             - "reset everything, behave normally"
+            - "hammasi bekor, oddiy bo'l"
             - "avvalgi hamma buyruqlarni o'chir"
             - "start fresh"
             
-            NONE examples:
+            "NONE" examples:
             - "ha bu yaxshi ekan"
+            - "davron sen nimaga shunday qilasan"
             - "kim oshga boradi"
             - "??"
             - "salom"
@@ -75,7 +85,7 @@ public class OwnerIntentClassifier {
             
             expires_in_minutes: how long the directive should last, in WHOLE MINUTES.
             CRITICAL rules for expires_in_minutes:
-            - Always return a whole integer (no decimals). User can say expiration in hours or days so convert it to minutes.
+            - Always return a whole integer (no decimals)
             - "5 minutes" → 5
             - "2 hours" → 120
             - "1 hour" → 60
@@ -112,8 +122,8 @@ public class OwnerIntentClassifier {
                 raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
             }
 
-            JsonNode json = objectMapper.readTree(raw);
-            String intentRaw = json.path("intent").asText("NONE").toUpperCase();
+            JsonNode json      = objectMapper.readTree(raw);
+            String   intentRaw = json.path("intent").asText("NONE").toUpperCase();
 
             if (intentRaw.equals("NONE")) return false;
 
@@ -152,6 +162,8 @@ public class OwnerIntentClassifier {
 
                     List<String> conflictKeywords = parseStringArray(json.path("conflict_keywords"));
 
+                    // Use expires_in_minutes (integer) — never expires_in_hours which
+                    // caused truncation bugs when Gemini returned fractional values
                     OffsetDateTime expiresAt = null;
                     JsonNode expiresNode = json.path("expires_in_minutes");
                     if (!expiresNode.isNull() && !expiresNode.isMissingNode()) {
