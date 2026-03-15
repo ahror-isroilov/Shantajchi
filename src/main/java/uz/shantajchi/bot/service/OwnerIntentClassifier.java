@@ -18,10 +18,10 @@ import java.util.List;
 @Service
 public class OwnerIntentClassifier {
 
-    private final Client                geminiClient;
+    private final Client geminiClient;
     private final OwnerDirectiveService directiveService;
-    private final ObjectMapper          objectMapper;
-    private final String                modelId;
+    private final ObjectMapper objectMapper;
+    private final String modelId;
 
     public OwnerIntentClassifier(
             OwnerDirectiveService directiveService,
@@ -30,9 +30,9 @@ public class OwnerIntentClassifier {
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveService = directiveService;
-        this.objectMapper     = objectMapper;
-        this.modelId          = modelId;
-        this.geminiClient     = Client.builder().apiKey(apiKey).build();
+        this.objectMapper = objectMapper;
+        this.modelId = modelId;
+        this.geminiClient = Client.builder().apiKey(apiKey).build();
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -48,40 +48,43 @@ public class OwnerIntentClassifier {
             
             ADD examples:
             - "stop roasting everyone"
-            - "be nicer to Asadbek"
             - "don't respond so often today"
-            - "ignore Matjon for a while"
             - "be more aggressive now"
             - "only speak Uzbek"
+            - "10 minutga hamma narsaga ha de"
+            - "speak only Russian for the next 2 hours"
+            - "be very angry for 5 minutes"
             
             REVOKE examples:
             - "ok you can roast again"
             - "stop being quiet, you can respond normally now"
-            - "forget what I said about Asadbek"
             
             CLEAR_ALL examples:
             - "forget all my previous instructions"
             - "reset everything, behave normally"
-            - "hammasi bekor, oddiy bo'l"
             - "avvalgi hamma buyruqlarni o'chir"
             - "start fresh"
-            - "ignore everything I told you before"
             
             NONE examples:
             - "ha bu yaxshi ekan"
-            - "davron sen nimaga shunday qilasan"
             - "kim oshga boradi"
-            - "bro kecha nima bo'ldi"
             - "??"
             - "salom"
             
-            conflict_keywords: list of semantic concept words touched by the new directive.
-            Used to find contradicting existing directives. Be specific.
-            Examples:
-            - "stop roasting" → ["roast", "insult", "aggressive"]
-            - "be nicer to Asadbek" → ["Asadbek", "nice", "polite"]
-            - "respond less often" → ["respond", "frequency", "often", "quiet"]
-            - "only speak Uzbek" → ["language", "uzbek", "russian"]
+            conflict_keywords: semantic concept words of the new directive for finding contradictions.
+            
+            expires_in_minutes: how long the directive should last, in WHOLE MINUTES.
+            CRITICAL rules for expires_in_minutes:
+            - Always return a whole integer (no decimals). User can say expiration in hours or days so convert it to minutes.
+            - "5 minutes" → 5
+            - "2 hours" → 120
+            - "1 hour" → 60
+            - "30 minutes" → 30
+            - "half an hour" → 30
+            - "bir soat" → 60
+            - "5 daqiqa" → 5
+            - "yarim soat" → 30
+            - If no duration is mentioned → null
             
             Reply ONLY with valid JSON, no markdown, no backticks:
             {
@@ -89,7 +92,7 @@ public class OwnerIntentClassifier {
               "directive": "normalized English instruction, or null",
               "conflict_keywords": ["keyword1", "keyword2"],
               "revocation_keyword": "single keyword for REVOKE matching, or null",
-              "expires_in_hours": number or null
+              "expires_in_minutes": integer or null
             }
             """;
 
@@ -109,8 +112,8 @@ public class OwnerIntentClassifier {
                 raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
             }
 
-            JsonNode json      = objectMapper.readTree(raw);
-            String   intentRaw = json.path("intent").asText("NONE").toUpperCase();
+            JsonNode json = objectMapper.readTree(raw);
+            String intentRaw = json.path("intent").asText("NONE").toUpperCase();
 
             if (intentRaw.equals("NONE")) return false;
 
@@ -132,7 +135,7 @@ public class OwnerIntentClassifier {
                 }
 
                 case REVOKE -> {
-                    String keyword    = json.path("revocation_keyword").asText(null);
+                    String keyword = json.path("revocation_keyword").asText(null);
                     List<String> revoked = List.of();
                     if (keyword != null && !keyword.isBlank()) {
                         revoked = directiveService.revokeByKeyword(groupId, keyword);
@@ -148,16 +151,22 @@ public class OwnerIntentClassifier {
                     if (directive == null || directive.isBlank()) return false;
 
                     List<String> conflictKeywords = parseStringArray(json.path("conflict_keywords"));
-                    Integer expiresInHours = json.path("expires_in_hours").isNull()
-                            ? null : json.path("expires_in_hours").asInt();
-                    OffsetDateTime expiresAt = expiresInHours != null
-                            ? OffsetDateTime.now().plusHours(expiresInHours) : null;
+
+                    OffsetDateTime expiresAt = null;
+                    JsonNode expiresNode = json.path("expires_in_minutes");
+                    if (!expiresNode.isNull() && !expiresNode.isMissingNode()) {
+                        int minutes = expiresNode.asInt(0);
+                        if (minutes > 0) {
+                            expiresAt = OffsetDateTime.now().plusMinutes(minutes);
+                            log.info("[Classifier] Directive expires in {} minutes at {}", minutes, expiresAt);
+                        }
+                    }
 
                     List<String> deactivated = directiveService.saveWithConflictResolution(
                             groupId, ownerId, text, directive, conflictKeywords, expiresAt);
 
-                    log.info("[Classifier] ADD '{}' in group {} (conflicts removed: {})",
-                            directive, groupId, deactivated.size());
+                    log.info("[Classifier] ADD '{}' in group {} expires={} conflicts={}",
+                            directive, groupId, expiresAt, deactivated.size());
                     sendConfirmation(botResponseService, chatId, intent, text, deactivated);
                     return true;
                 }
@@ -174,9 +183,9 @@ public class OwnerIntentClassifier {
 
     private void sendConfirmation(BotResponseService botResponseService,
                                   String chatId, DirectiveIntent intent,
-                                  String directive, List<String> deactivated) {
+                                  String rawText, List<String> deactivated) {
         try {
-            String msg = directiveService.buildConfirmation(intent, directive, deactivated);
+            String msg = directiveService.buildConfirmation(intent, rawText, deactivated);
             botResponseService.sendText(chatId, msg, null);
         } catch (Exception e) {
             log.warn("[Classifier] Failed to send confirmation: {}", e.getMessage());
