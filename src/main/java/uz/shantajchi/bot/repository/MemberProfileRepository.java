@@ -18,4 +18,6 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
     List<MemberProfile> findByIdGroupId(Long groupId);
 
     Optional<MemberProfile> findById(MemberProfileId id);
+
+    Optional<MemberProfile> findByIdGroupIdAndUsername(Long groupId, String username);
 }

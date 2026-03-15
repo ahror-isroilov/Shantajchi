@@ -35,7 +35,13 @@ public class ContextAssemblyService {
     private final MemberKnowledgeService memberKnowledgeService;
     private final ChatContextBuffer contextBuffer;
 
-    public ContextAssemblyService(@Qualifier("systemPrompt") String systemPrompt, OwnerDirectiveService directiveService, BotMoodService botMoodService, MemberKnowledgeService memberKnowledgeService, ChatContextBuffer contextBuffer) {
+    public ContextAssemblyService(
+            @Qualifier("systemPrompt") String systemPrompt,
+            OwnerDirectiveService directiveService,
+            BotMoodService botMoodService,
+            MemberKnowledgeService memberKnowledgeService,
+            ChatContextBuffer contextBuffer
+    ) {
         this.systemPrompt = systemPrompt;
         this.directiveService = directiveService;
         this.botMoodService = botMoodService;
@@ -43,26 +49,32 @@ public class ContextAssemblyService {
         this.contextBuffer = contextBuffer;
     }
 
-    // ── Public API ────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public String assembleForReply(Long groupId, String chatId, String senderName) {
-        return assemble(groupId, chatId, null, null, null, senderName);
+    public String assembleForReply(Long groupId, String chatId, String senderName, Long senderId) {
+        return assemble(groupId, chatId, null, null, null, senderName, senderId);
     }
 
     @Transactional(readOnly = true)
-    public String assembleForProactive(Long groupId, String chatId, TriggerReason reason, ConversationState state) {
-        return assemble(groupId, chatId, reason, state, null, null);
+    public String assembleForProactive(Long groupId, String chatId,
+                                       TriggerReason reason,
+                                       ConversationState state) {
+        return assemble(groupId, chatId, reason, state, null, null, null);
     }
 
     @Transactional(readOnly = true)
-    public String assembleForMimicReply(Long groupId, String chatId, String mimicTarget) {
-        return assemble(groupId, chatId, null, null, mimicTarget, null);
+    public String assembleForMimicReply(Long groupId, String chatId,
+                                        String mimicTarget) {
+        return assemble(groupId, chatId, null, null, mimicTarget, null, null);
     }
 
-    // ── Core assembly ─────────────────────────────────────────────────────────
 
-    private String assemble(Long groupId, String chatId, TriggerReason reason, ConversationState state, String mimicTarget, String senderName) {
+    private String assemble(Long groupId, String chatId,
+                            TriggerReason reason,
+                            ConversationState state,
+                            String mimicTarget,
+                            String senderName,
+                            Long senderId) {
 
         StringJoiner sj = new StringJoiner("\n\n");
 
@@ -74,7 +86,8 @@ public class ContextAssemblyService {
         if (!directives.isBlank()) sj.add(directives);
 
         // 3. Member profiles — changes every ~50 messages (knowledge extraction)
-        MemberKnowledgeService.KnowledgeContext knowledge = memberKnowledgeService.buildKnowledgeContext(groupId);
+        MemberKnowledgeService.KnowledgeContext knowledge =
+                memberKnowledgeService.buildKnowledgeContext(groupId);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
         // 4. Group lore — changes every ~50 messages alongside member profiles
@@ -103,10 +116,13 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 8. Current sender — tells Gemini exactly who sent this message so
-        //    user-targeted directives ("insult Asadbek", "ignore Matjon") resolve correctly
+        // 8. Current sender — name + user_id so user-targeted directives resolve correctly.
+        //    Directives stored with [applies only to user_id=X] are matched here.
         if (senderName != null && !senderName.isBlank()) {
-            sj.add("[CURRENT MESSAGE FROM]: " + senderName);
+            String senderLine = senderId != null
+                    ? "[CURRENT MESSAGE FROM]: " + senderName + " (user_id=" + senderId + ")"
+                    : "[CURRENT MESSAGE FROM]: " + senderName;
+            sj.add(senderLine);
         }
 
         // 9. Task instruction — proactive path only
@@ -120,11 +136,13 @@ public class ContextAssemblyService {
         }
 
         String result = sj.toString();
-        log.debug("[Context] Assembled {} chars for group={} path={} mimic={}", result.length(), groupId, reason == null ? "reply" : "proactive", mimicTarget != null ? mimicTarget : "off");
+        log.debug("[Context] Assembled {} chars for group={} path={} mimic={}",
+                result.length(), groupId,
+                reason == null ? "reply" : "proactive",
+                mimicTarget != null ? mimicTarget : "off");
         return result;
     }
 
-    // ── Block builders ────────────────────────────────────────────────────────
 
     private String buildStateBlock(ConversationState state) {
         if (state.state().equals("CASUAL") && state.momentum() == 0) return "";
@@ -161,8 +179,11 @@ public class ContextAssemblyService {
                     1 sentence max. Do NOT explain the joke.""";
 
             case BUILDING -> {
-                String extra = (state != null && state.hotParticipant() != null) ? " " + state.hotParticipant() + " is driving it — engage with them directly." : "";
-                yield "Conversation energy is building toward something." + extra + " Jump in before it peaks. 1 sentence. Confident, sharp.";
+                String extra = (state != null && state.hotParticipant() != null)
+                        ? " " + state.hotParticipant() + " is driving it — engage with them directly."
+                        : "";
+                yield "Conversation energy is building toward something." + extra
+                        + " Jump in before it peaks. 1 sentence. Confident, sharp.";
             }
 
             case MESSAGE_COUNTER -> """

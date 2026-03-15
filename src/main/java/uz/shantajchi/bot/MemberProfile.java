@@ -22,6 +22,9 @@ public class MemberProfile {
     @Column(name = "name")
     private String name;
 
+    @Column(name = "username")
+    private String username;
+
     @Column(name = "traits", columnDefinition = "TEXT")
     private String traits;
 

@@ -64,10 +64,13 @@ public class TelegramUpdateListener {
         if (!hasText && !hasVoice && !hasPhoto) return;
 
         String sender = resolveSenderName(msg);
+        String username = resolveUsername(msg);
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         String chatIdStr = String.valueOf(chatId);
         String replyToName = resolveReplyToName(msg);
 
+        // ── Owner directive gate ──────────────────────────────────────────────
+        // Only fires when the owner is explicitly addressing the bot
         if (userId != null) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg)) {
@@ -80,14 +83,14 @@ public class TelegramUpdateListener {
 
                 if (wasDirective) {
                     log.info("[Listener] Owner directive handled — skipping normal flow");
-                    touchActivity(chatId, chatIdStr, userId, sender);
+                    touchActivity(chatId, chatIdStr, userId, sender, username);
                     return;
                 }
 
                 // Not a directive — if it was a voice message, processVoiceSync already
                 // transcribed and buffered it above. Don't process it again below.
                 if (hasVoice && textToClassify != null) {
-                    touchActivity(chatId, chatIdStr, userId, sender);
+                    touchActivity(chatId, chatIdStr, userId, sender, username);
                     conversationStateService.maybeSnapshot(chatId, chatIdStr);
                     decisionEngine.onMessage(chatId, chatIdStr, msg);
                     return;
@@ -95,7 +98,9 @@ public class TelegramUpdateListener {
             }
         }
 
+        // ── Context buffering ─────────────────────────────────────────────────
         if (hasVoice) {
+            // All voice messages (including owner's non-directive ones) get transcribed
             String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
             if (transcription == null) {
                 contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
@@ -106,9 +111,10 @@ public class TelegramUpdateListener {
             contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
         }
 
-        touchActivity(chatId, chatIdStr, userId, sender);
+        touchActivity(chatId, chatIdStr, userId, sender, username);
         conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
+        // ── Routing ───────────────────────────────────────────────────────────
         if (hasVoice || hasPhoto) {
             if (msg.getCaption() == null || msg.getCaption().isBlank()) {
                 decisionEngine.onMessage(chatId, chatIdStr, msg);
@@ -128,6 +134,8 @@ public class TelegramUpdateListener {
 
         decisionEngine.onMessage(chatId, chatIdStr, msg);
     }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private boolean isAddressedToBot(Message msg) {
         return isDirectMention(msg.getText())
@@ -156,7 +164,7 @@ public class TelegramUpdateListener {
         return (last != null && !last.isBlank()) ? first + " " + last : first;
     }
 
-    private void touchActivity(Long chatId, String chatIdStr, Long userId, String sender) {
+    private void touchActivity(Long chatId, String chatIdStr, Long userId, String sender, String username) {
         groupService.touchLastActive(chatId);
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
@@ -164,7 +172,7 @@ public class TelegramUpdateListener {
         );
         if (userId != null) {
             memberKnowledgeService.upsertMember(
-                    chatId, userId, sender, null, null, null, null, null);
+                    chatId, userId, sender, username, null, null, null, null, null);
         }
         moodUpdateService.maybeUpdate(chatId, chatIdStr);
         knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
@@ -191,5 +199,10 @@ public class TelegramUpdateListener {
         String first = msg.getFrom().getFirstName();
         String last = msg.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
+    }
+
+    private String resolveUsername(Message msg) {
+        if (msg.getFrom() == null) return null;
+        return msg.getFrom().getUserName(); // null if user has no @username
     }
 }

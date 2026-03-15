@@ -42,6 +42,9 @@ public class OwnerDirective {
     @Column(name = "revoked_at")
     private OffsetDateTime revokedAt;
 
+    @Column(name = "target_user_id")
+    private Long targetUserId;
+
     public boolean isExpired() {
         return expiresAt != null && OffsetDateTime.now().isAfter(expiresAt);
     }

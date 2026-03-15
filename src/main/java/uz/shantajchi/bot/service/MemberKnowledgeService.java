@@ -26,16 +26,16 @@ import java.util.stream.Collectors;
 public class MemberKnowledgeService {
 
     private final MemberProfileRepository memberProfileRepository;
-    private final MemberQuoteRepository memberQuoteRepository;
-    private final GroupLoreRepository groupLoreRepository;
-    private final GroupRepository groupRepository;
+    private final MemberQuoteRepository   memberQuoteRepository;
+    private final GroupLoreRepository     groupLoreRepository;
+    private final GroupRepository         groupRepository;
 
     private static final int MAX_QUOTES_PER_MEMBER = 5;
 
 
     @Transactional
     public void upsertMember(Long groupId, Long userId, String name,
-                             String traits, String botAttitude,
+                             String username, String traits, String botAttitude,
                              String speechStyle, String catchphrases,
                              String jokePatterns) {
         MemberProfileId id = new MemberProfileId(groupId, userId);
@@ -44,16 +44,31 @@ public class MemberKnowledgeService {
                         .id(id)
                         .build());
 
-        if (name != null && !name.isBlank()) profile.setName(name);
-        if (traits != null && !traits.isBlank()) profile.setTraits(traits);
-        if (botAttitude != null && !botAttitude.isBlank()) profile.setBotAttitude(botAttitude);
-        if (speechStyle != null && !speechStyle.isBlank()) profile.setSpeechStyle(speechStyle);
+        if (name         != null && !name.isBlank())         profile.setName(name);
+        if (username     != null && !username.isBlank())     profile.setUsername(username);
+        if (traits       != null && !traits.isBlank())       profile.setTraits(traits);
+        if (botAttitude  != null && !botAttitude.isBlank())  profile.setBotAttitude(botAttitude);
+        if (speechStyle  != null && !speechStyle.isBlank())  profile.setSpeechStyle(speechStyle);
         if (catchphrases != null && !catchphrases.isBlank()) profile.setCatchphrases(catchphrases);
         if (jokePatterns != null && !jokePatterns.isBlank()) profile.setJokePatterns(jokePatterns);
         profile.setLastUpdated(OffsetDateTime.now());
 
         memberProfileRepository.save(profile);
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);
+    }
+
+    /**
+     * Resolves a Telegram @username to a stable user_id within a group.
+     * Returns null if the username has never been seen in this group.
+     * Used by OwnerDirectiveService when saving user-targeted directives.
+     */
+    @Transactional(readOnly = true)
+    public Long resolveUserIdByUsername(Long groupId, String username) {
+        if (username == null || username.isBlank()) return null;
+        String clean = username.startsWith("@") ? username.substring(1) : username;
+        return memberProfileRepository.findByIdGroupIdAndUsername(groupId, clean)
+                .map(p -> p.getId().getUserId())
+                .orElse(null);
     }
 
 
@@ -72,6 +87,7 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Saved quote for user={} in group={}", userId, groupId);
     }
 
+
     @Transactional
     public void upsertLore(Long groupId, String key, String summary, String type) {
         GroupLoreId id = new GroupLoreId(groupId, key);
@@ -87,9 +103,10 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted lore: group={} key={} type={}", groupId, key, type);
     }
 
+
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
-        List<MemberProfile> profiles = memberProfileRepository.findRandom25ByGroupId(groupId);
+        List<MemberProfile> profiles = memberProfileRepository.findByIdGroupId(groupId);
         if (profiles.isEmpty()) return "";
 
         StringBuilder sb = new StringBuilder("[GROUP MEMBERS — use this to personalise responses]\n");
@@ -139,11 +156,11 @@ public class MemberKnowledgeService {
                         l -> l.getType() != null ? l.getType() : "INSIDE_JOKE"))
                 .forEach((type, entries) -> {
                     String label = switch (type) {
-                        case "INSIDE_JOKE" -> "Inside jokes";
+                        case "INSIDE_JOKE"     -> "Inside jokes";
                         case "RECURRING_DRAMA" -> "Ongoing drama";
-                        case "CATCHPHRASE" -> "Group catchphrases";
-                        case "GROUP_DYNAMIC" -> "Group dynamics";
-                        default -> "Other";
+                        case "CATCHPHRASE"     -> "Group catchphrases";
+                        case "GROUP_DYNAMIC"   -> "Group dynamics";
+                        default                -> "Other";
                     };
                     sb.append(label).append(":\n");
                     entries.forEach(e ->

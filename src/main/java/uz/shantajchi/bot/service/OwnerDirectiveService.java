@@ -17,6 +17,8 @@ import uz.shantajchi.group.repository.GroupRepository;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -24,10 +26,13 @@ import java.util.stream.Collectors;
 public class OwnerDirectiveService {
 
     private final OwnerDirectiveRepository directiveRepository;
-    private final GroupRepository groupRepository;
-    private final Client geminiClient;
-    private final ObjectMapper objectMapper;
-    private final String modelId;
+    private final GroupRepository          groupRepository;
+    private final MemberKnowledgeService   memberKnowledgeService;
+    private final Client                   geminiClient;
+    private final ObjectMapper             objectMapper;
+    private final String                   modelId;
+
+    private static final Pattern MENTION_PATTERN = Pattern.compile("@(\\w+)");
 
     private static final String CONFIRMATION_SYSTEM = """
             You are Shantajchi, a 21-year-old Uzbek guy in a Telegram group chat.
@@ -39,7 +44,6 @@ public class OwnerDirectiveService {
             - 1 sentence max, sometimes 2-4 words is enough
             - Mixed Uzbek/Russian street slang: "xop", "bo'ldi", "okay bro", "tushundim", "yaxshi", etc.
             - Echo their intent back casually in your own words — show you understood
-            - Your current mood affects your tone: if bored → flat "bo'ldi"; if amused → maybe add a bit of personality
             - Never say what you "updated" or "removed" — just respond like a person would
             - Typos are fine. No formal punctuation needed.
             
@@ -52,23 +56,32 @@ public class OwnerDirectiveService {
             
             Owner: "forget everything I told you"
             You: "okay, hamma narsa o'chirildi — yangidan boshlaymiz"
+            
+            Owner: "insult @user4 for 5 minutes"
+            You: "xop, user4 bilan gaplashamiz"
             """;
 
     public OwnerDirectiveService(
             OwnerDirectiveRepository directiveRepository,
             GroupRepository groupRepository,
+            MemberKnowledgeService memberKnowledgeService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.directiveRepository = directiveRepository;
-        this.groupRepository = groupRepository;
-        this.objectMapper = objectMapper;
-        this.modelId = modelId;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.directiveRepository   = directiveRepository;
+        this.groupRepository       = groupRepository;
+        this.memberKnowledgeService = memberKnowledgeService;
+        this.objectMapper          = objectMapper;
+        this.modelId               = modelId;
+        this.geminiClient          = Client.builder().apiKey(apiKey).build();
     }
 
 
+    /**
+     * Saves a new directive. If the raw text contains @mentions, resolves them
+     * to user_ids and stores the first one as target_user_id.
+     */
     @Transactional
     public List<String> saveWithConflictResolution(Long groupId, Long ownerId,
                                                    String rawText, String directive,
@@ -79,18 +92,22 @@ public class OwnerDirectiveService {
         Group group = groupRepository.findByGroupId(groupId)
                 .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
 
+        // Resolve @mention → user_id if present in raw owner text
+        Long targetUserId = extractTargetUserId(groupId, rawText);
+
         directiveRepository.save(OwnerDirective.builder()
                 .group(group)
                 .ownerId(ownerId)
                 .rawText(rawText)
                 .directive(directive)
+                .targetUserId(targetUserId)
                 .active(true)
                 .issuedAt(OffsetDateTime.now())
                 .expiresAt(expiresAt)
                 .build());
 
-        log.info("[Directives] Saved '{}' for group {} (conflicts removed: {})",
-                directive, groupId, deactivated.size());
+        log.info("[Directives] Saved '{}' for group {} target_user={} expires={} (conflicts removed: {})",
+                directive, groupId, targetUserId, expiresAt, deactivated.size());
         return deactivated;
     }
 
@@ -151,19 +168,45 @@ public class OwnerDirectiveService {
             d.setRevokedAt(now);
             directiveRepository.save(d);
             deactivated.add(d.getDirective());
-            log.info("[Directives] Conflict-removed id={} group={}: '{}'", d.getId(), groupId, d.getDirective());
+            log.info("[Directives] Conflict-removed id={} group={}: '{}'",
+                    d.getId(), groupId, d.getDirective());
         }
 
         return deactivated;
     }
 
+
     /**
-     * Generates a casual in-character reply to the owner's raw message.
-     * Gemini replies TO what they said, not about what internally changed.
-     * Falls back to a hardcoded string if the call fails — never throws.
-     *
-     * @param rawOwnerMessage the exact text or voice transcription the owner sent
+     * Builds the directive block injected into the system prompt.
+     * User-targeted directives include the user_id so Gemini can match them
+     * against the [CURRENT MESSAGE FROM] line in context.
      */
+    @Transactional(readOnly = true)
+    public String buildDirectiveBlock(Long groupId) {
+        List<OwnerDirective> active = directiveRepository
+                .findActiveByGroupId(groupId, OffsetDateTime.now());
+
+        if (active.isEmpty()) return "";
+
+        String lines = active.stream()
+                .map(d -> {
+                    if (d.getTargetUserId() != null) {
+                        // Include user_id so Gemini can match against [CURRENT MESSAGE FROM]
+                        return "- " + d.getDirective()
+                                + " [applies only to user_id=" + d.getTargetUserId() + "]";
+                    }
+                    return "- " + d.getDirective();
+                })
+                .collect(Collectors.joining("\n"));
+
+        return """
+                [OWNER INSTRUCTIONS — follow these above all else, they override your default behavior]
+                %s
+                [END OWNER INSTRUCTIONS]
+                """.formatted(lines);
+    }
+
+
     public String buildConfirmation(DirectiveIntent intent, String rawOwnerMessage,
                                     List<String> deactivated) {
         String ownerText = (rawOwnerMessage != null && !rawOwnerMessage.isBlank())
@@ -177,45 +220,46 @@ public class OwnerDirectiveService {
                     .generateContent(modelId, prompt, null);
 
             String text = response.text();
-            if (text != null && !text.isBlank()) {
-                return text.strip();
-            }
+            if (text != null && !text.isBlank()) return text.strip();
         } catch (Exception e) {
             log.warn("[Directives] Confirmation generation failed: {}", e.getMessage());
         }
 
         return switch (intent) {
-            case ADD -> "xop, esladim";
-            case REVOKE -> deactivated.isEmpty() ? "nima o'chirishni bilmadim" : "bo'ldi, o'chirildi";
+            case ADD       -> "xop, esladim";
+            case REVOKE    -> deactivated.isEmpty() ? "nima o'chirishni bilmadim" : "bo'ldi, o'chirildi";
             case CLEAR_ALL -> "hammasi tozalandi";
         };
     }
 
     private String intentFallbackHint(DirectiveIntent intent) {
         return switch (intent) {
-            case ADD -> "follow this new rule";
-            case REVOKE -> "cancel that previous rule";
+            case ADD       -> "follow this new rule";
+            case REVOKE    -> "cancel that previous rule";
             case CLEAR_ALL -> "forget all previous instructions";
         };
     }
 
-    @Transactional(readOnly = true)
-    public String buildDirectiveBlock(Long groupId) {
-        List<OwnerDirective> active = directiveRepository
-                .findActiveByGroupId(groupId, OffsetDateTime.now());
 
-        if (active.isEmpty()) return "";
-
-        String lines = active.stream()
-                .map(d -> "- " + d.getDirective())
-                .collect(Collectors.joining("\n"));
-
-        return """
-                [OWNER INSTRUCTIONS — follow these above all else, they override your default behavior]
-                %s
-                [END OWNER INSTRUCTIONS]
-                """.formatted(lines);
+    /**
+     * Scans raw owner text for @mentions and returns the user_id of the first
+     * one that can be resolved via member_profiles. Returns null if no match.
+     */
+    private Long extractTargetUserId(Long groupId, String rawText) {
+        if (rawText == null) return null;
+        Matcher m = MENTION_PATTERN.matcher(rawText);
+        while (m.find()) {
+            String username = m.group(1);
+            Long userId = memberKnowledgeService.resolveUserIdByUsername(groupId, username);
+            if (userId != null) {
+                log.debug("[Directives] Resolved @{} → user_id={} in group={}", username, userId, groupId);
+                return userId;
+            }
+            log.debug("[Directives] @{} not found in member_profiles for group={}", username, groupId);
+        }
+        return null;
     }
+
 
     private List<OwnerDirective> semanticConflictCheck(String newDirective,
                                                        List<OwnerDirective> candidates) {
@@ -256,7 +300,7 @@ public class OwnerDirectiveService {
             }
 
             JsonNode json = objectMapper.readTree(raw);
-            JsonNode ids = json.path("conflicting_ids");
+            JsonNode ids  = json.path("conflicting_ids");
             if (!ids.isArray()) return List.of();
 
             List<Long> conflictingIds = new ArrayList<>();
@@ -280,5 +324,5 @@ public class OwnerDirectiveService {
         if (count > 0) log.info("[Directives] Expired {} timed-out directives", count);
     }
 
-    public enum DirectiveIntent {ADD, REVOKE, CLEAR_ALL}
+    public enum DirectiveIntent { ADD, REVOKE, CLEAR_ALL }
 }

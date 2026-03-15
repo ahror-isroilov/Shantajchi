@@ -35,9 +35,10 @@ public class GeminiService {
         log.info("[Gemini] Client initialised with model={}", modelId);
     }
 
+    // Direct reply — someone @mentioned or replied to the bot
     public String generateReply(Long groupId, String chatId,
-                                String senderName, String userMessage) {
-        log.info("[Gemini] Reply. group={} sender={}", groupId, senderName);
+                                String senderName, Long senderId, String userMessage) {
+        log.info("[Gemini] Reply. group={} sender={} user_id={}", groupId, senderName, senderId);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
@@ -45,11 +46,12 @@ public class GeminiService {
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
-                buildConfig(contextAssembly.assembleForReply(groupId, chatId, senderName))
+                buildConfig(contextAssembly.assembleForReply(groupId, chatId, senderName, senderId))
         );
         return extractText(response);
     }
 
+    // Proactive — DecisionEngine-triggered, no mimic
     public String generateProactive(Long groupId, String chatId,
                                     TriggerReason reason,
                                     ConversationState state) {
@@ -66,14 +68,17 @@ public class GeminiService {
         return extractText(response);
     }
 
+    // Mimic — same as proactive but with style overlay targeting hot_participant
     public String generateMimic(Long groupId, String chatId,
                                 TriggerReason reason,
                                 ConversationState state,
                                 String mimicTarget) {
         log.info("[Gemini] Mimic. group={} target={}", groupId, mimicTarget);
 
+        // Build a proactive-style context + mimic overlay via dedicated assembly method
         String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget);
 
+        // Also inject the task instruction manually so the bot knows what to say
         String taskHint = reason != null
                 ? "\n\n[TASK — what to do right now]\n"
                 + resolveShortTask(reason, state)
@@ -92,6 +97,7 @@ public class GeminiService {
         return extractText(response);
     }
 
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private GenerateContentConfig buildConfig(String systemPrompt) {
         return GenerateContentConfig.builder()

@@ -49,7 +49,7 @@ public class BotResponseService {
                               TelegramClient telegramClient,
                               MediaDecisionEngine mediaDecisionEngine,
                               ChatContextBuffer contextBuffer,
-                              @Value("${bot.name:Dony}") String botName) {
+                              @Value("${bot.name:Mantyor}") String botName) {
         this.geminiService = geminiService;
         this.telegramClient = telegramClient;
         this.mediaDecisionEngine = mediaDecisionEngine;
@@ -57,19 +57,23 @@ public class BotResponseService {
         this.botName = botName;
     }
 
+    // ── Direct reply ──────────────────────────────────────────────────────────
+
     public void handleDirectReply(Long groupId, Message incomingMsg) {
         String chatId = incomingMsg.getChatId().toString();
         String senderName = resolveSenderName(incomingMsg);
+        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
         String text = incomingMsg.getText();
 
-        log.info("[BotResponse] Direct reply. chatId={} sender={}", chatId, senderName);
+        log.info("[BotResponse] Direct reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, text);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, text);
         if (reply == null || reply.isBlank()) return;
 
         sendText(chatId, reply, incomingMsg.getMessageId());
 
+        // Async: maybe send a contextual sticker after a delay
         String finalReply = reply;
         Thread.ofVirtual().start(() -> {
             MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId);
@@ -83,10 +87,11 @@ public class BotResponseService {
     public void handleDirectMediaReply(Long groupId, Message incomingMsg,
                                        String senderName, String userMessage) {
         String chatId = incomingMsg.getChatId().toString();
-        log.info("[BotResponse] Media+caption reply. chatId={} sender={}", chatId, senderName);
+        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
+        log.info("[BotResponse] Media+caption reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, userMessage);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage);
         if (reply == null || reply.isBlank()) return;
 
         sendText(chatId, reply, incomingMsg.getMessageId());
@@ -101,6 +106,7 @@ public class BotResponseService {
         });
     }
 
+    // ── Proactive ─────────────────────────────────────────────────────────────
 
     public void generateAndSend(Long groupId, String chatId,
                                 TriggerReason reason,
@@ -153,12 +159,14 @@ public class BotResponseService {
                 });
             }
 
+            // TEXT_ONLY (no media decided) — check if we need ambiguous async path
             default -> {
                 sendText(chatId, reply, null);
                 String finalReply = reply;
                 ConversationState finalState = state;
                 Thread.ofVirtual().start(() -> {
-                    MediaDecision async = mediaDecisionEngine.decideAmbiguous(finalReply, chatId, finalState);
+                    MediaDecision async = mediaDecisionEngine.decideAmbiguous(
+                            finalReply, chatId, finalState);
                     if (async.hasMedia()) {
                         sleep(async.delayMs());
                         sendMedia(chatId, async);
@@ -167,6 +175,8 @@ public class BotResponseService {
             }
         }
     }
+
+    // ── Media dispatch ────────────────────────────────────────────────────────
 
     private void sendMedia(String chatId, MediaDecision decision) {
         if (!decision.hasMedia()) return;
@@ -178,21 +188,32 @@ public class BotResponseService {
             }
             log.info("[BotResponse] Sent {} {} to {}", decision.type(), decision.group(), chatId);
         } catch (Exception e) {
-            log.error("[BotResponse] sendMedia failed type={} group={}: {}", decision.type(), decision.group(), e.getMessage());
+            log.error("[BotResponse] sendMedia failed type={} group={}: {}",
+                    decision.type(), decision.group(), e.getMessage());
         }
     }
 
     private void sendSticker(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendSticker.builder().chatId(chatId).sticker(new InputFile(fileId)).build());
+        telegramClient.execute(SendSticker.builder()
+                .chatId(chatId)
+                .sticker(new InputFile(fileId))
+                .build());
     }
 
     private void sendGif(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendVideo.builder().chatId(chatId).video(new InputFile(fileId)).build());
+        telegramClient.execute(SendVideo.builder()
+                .chatId(chatId)
+                .video(new InputFile(fileId))
+                .build());
     }
 
     private void sendVoice(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendVoice.builder().chatId(chatId).voice(new InputFile(fileId)).build());
+        telegramClient.execute(SendVoice.builder()
+                .chatId(chatId)
+                .voice(new InputFile(fileId))
+                .build());
     }
+
 
     public void sendText(String chatId, String text, Integer replyToMessageId) {
         if (text == null || text.isBlank()) return;
@@ -201,7 +222,6 @@ public class BotResponseService {
             if (replyToMessageId != null) sendMessage.setReplyToMessageId(replyToMessageId);
             telegramClient.execute(sendMessage);
 
-            // Push bot's own message into context so it can reference what it said
             contextBuffer.push(chatId, botName, text, null);
         } catch (Exception e) {
             log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e.getMessage());
@@ -210,7 +230,8 @@ public class BotResponseService {
 
     public void sendChatAction(String chatId) {
         try {
-            telegramClient.execute(SendChatAction.builder().chatId(chatId).action(ActionType.TYPING.toString()).build());
+            telegramClient.execute(SendChatAction.builder()
+                    .chatId(chatId).action(ActionType.TYPING.toString()).build());
         } catch (Exception e) {
             log.debug("[BotResponse] sendChatAction failed: {}", e.getMessage());
         }
