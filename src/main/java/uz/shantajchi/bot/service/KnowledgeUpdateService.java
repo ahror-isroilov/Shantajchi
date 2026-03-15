@@ -83,6 +83,7 @@ public class KnowledgeUpdateService {
                             groupId,
                             syntheticUserId,
                             name,
+                            null, // username — not available from message text extraction
                             nullIfBlank(m.path("traits").asText(null)),
                             nullIfBlank(m.path("bot_attitude").asText(null)),
                             nullIfBlank(m.path("speech_style").asText(null)),
