@@ -1,6 +1,5 @@
 package uz.shantajchi.bot;
 
-
 import jakarta.persistence.*;
 import lombok.*;
 import uz.shantajchi.group.Group;
@@ -9,22 +8,22 @@ import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "member_profiles")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class MemberProfile {
+
     @EmbeddedId
     private MemberProfileId id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("groupId")
-    @JoinColumn(name = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            insertable = false, updatable = false)
     private Group group;
 
     @Column(name = "name")
     private String name;
+
+    @Column(name = "username")
+    private String username;
 
     @Column(name = "traits", columnDefinition = "TEXT")
     private String traits;
@@ -33,6 +32,16 @@ public class MemberProfile {
     @Column(name = "bot_attitude", nullable = false)
     private String botAttitude = "neutral";
 
+    @Column(name = "speech_style", columnDefinition = "TEXT")
+    private String speechStyle;
+
+    @Column(name = "catchphrases", columnDefinition = "TEXT")
+    private String catchphrases;
+
+    @Column(name = "joke_patterns", columnDefinition = "TEXT")
+    private String jokePatterns;
+
+    @Builder.Default
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();
 

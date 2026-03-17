@@ -18,11 +18,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 @Slf4j
 public class KnowledgeUpdateService {
+
     private final MemberKnowledgeService memberKnowledgeService;
-    private final ChatContextBuffer contextBuffer;
-    private final ObjectMapper objectMapper;
-    private final Client geminiClient;
-    private final String modelId;
+    private final ChatContextBuffer      contextBuffer;
+    private final ObjectMapper           objectMapper;
+    private final Client                 geminiClient;
+    private final String                 modelId;
 
     private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
 
@@ -33,27 +34,19 @@ public class KnowledgeUpdateService {
             ChatContextBuffer contextBuffer,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.memberKnowledgeService = memberKnowledgeService;
-        this.contextBuffer = contextBuffer;
-        this.objectMapper = objectMapper;
-        this.modelId = modelId;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.contextBuffer          = contextBuffer;
+        this.objectMapper           = objectMapper;
+        this.modelId                = modelId;
+        this.geminiClient           = Client.builder().apiKey(apiKey).build();
     }
 
-    /**
-     * Increments per-group counter. Triggers async extraction every N messages.
-     *
-     * @param groupId  PostgreSQL group ID (== Telegram chat ID for groups)
-     * @param chatId   string form of Telegram chat ID for Redis keys
-     */
     @Async("botBackgroundExecutor")
     public void maybeUpdate(Long groupId, String chatId) {
         AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
-        int count = counter.incrementAndGet();
-
-        if (count >= UPDATE_EVERY_N_MESSAGES) {
+        if (counter.incrementAndGet() >= UPDATE_EVERY_N_MESSAGES) {
             counter.set(0);
             extractAndPersist(groupId, chatId);
         }
@@ -61,8 +54,7 @@ public class KnowledgeUpdateService {
 
     private void extractAndPersist(Long groupId, String chatId) {
         try {
-            // Use last 50 msgs for knowledge extraction — wider window than mood
-            List<String> messages = contextBuffer.getRecentMessages(chatId, 50);
+            List<String> messages = contextBuffer.getRecentMessages(chatId, 80);
             if (messages.isEmpty()) return;
 
             String prompt = buildPrompt(messages);
@@ -76,53 +68,85 @@ public class KnowledgeUpdateService {
 
             JsonNode json = objectMapper.readTree(raw);
 
+            int memberCount = 0;
+            int loreCount   = 0;
+
             JsonNode members = json.path("members");
             if (members.isArray()) {
-                for (JsonNode member : members) {
-                    String name = member.path("name").asText(null);
-                    String traits = member.path("traits").asText(null);
-                    String attitude = member.path("bot_attitude").asText(null);
+                for (JsonNode m : members) {
+                    String name = m.path("name").asText(null);
+                    if (name == null || name.isBlank()) continue;
 
-                    if (name != null && !name.isBlank()) {
-                        Long syntheticUserId = (long) name.toLowerCase().hashCode();
-                        memberKnowledgeService.upsertMember(groupId, syntheticUserId,
-                                name, traits, attitude);
+                    Long syntheticUserId = (long) name.toLowerCase().hashCode();
+
+                    memberKnowledgeService.upsertMember(
+                            groupId,
+                            syntheticUserId,
+                            name,
+                            null, // username — not available from message text extraction
+                            nullIfBlank(m.path("traits").asText(null)),
+                            nullIfBlank(m.path("bot_attitude").asText(null)),
+                            nullIfBlank(m.path("speech_style").asText(null)),
+                            nullIfBlank(m.path("catchphrases").asText(null)),
+                            nullIfBlank(m.path("joke_patterns").asText(null))
+                    );
+
+                    String quote = nullIfBlank(m.path("characteristic_quote").asText(null));
+                    if (quote != null) {
+                        memberKnowledgeService.addQuote(groupId, syntheticUserId, quote);
                     }
+
+                    memberCount++;
                 }
             }
 
             JsonNode loreArray = json.path("lore");
             if (loreArray.isArray()) {
-                for (JsonNode lore : loreArray) {
-                    String key = lore.path("key").asText(null);
-                    String summary = lore.path("summary").asText(null);
-                    if (key != null && summary != null
-                            && !key.isBlank() && !summary.isBlank()) {
-                        memberKnowledgeService.upsertLore(groupId, key, summary);
-                    }
+                for (JsonNode l : loreArray) {
+                    String key     = nullIfBlank(l.path("key").asText(null));
+                    String summary = nullIfBlank(l.path("summary").asText(null));
+                    String type    = nullIfBlank(l.path("type").asText(null));
+                    if (key == null || summary == null) continue;
+                    memberKnowledgeService.upsertLore(groupId, key, summary, type);
+                    loreCount++;
                 }
             }
 
-            log.info("[Knowledge] Updated group={}: members={} lore={}",
-                    groupId,
-                    members.isArray() ? members.size() : 0,
-                    loreArray.isArray() ? loreArray.size() : 0);
+            log.info("[Knowledge] Updated group={}: members={} lore={}", groupId, memberCount, loreCount);
 
         } catch (Exception e) {
             log.warn("[Knowledge] Extraction failed for group={}: {}", groupId, e.getMessage());
         }
     }
 
+
     private String buildPrompt(List<String> messages) {
         StringBuilder sb = new StringBuilder();
         sb.append("""
-                You are analysing a Telegram group chat to extract knowledge about its members
-                and the group's shared history. The messages are from a close-knit Uzbek group
-                who speak in mixed Uzbek/Russian street slang.
+                You are analysing a Telegram group chat to build a detailed profile of its members
+                and the group's shared culture. The messages are from a close-knit Uzbek friend
+                group who speak mixed Uzbek/Russian street slang.
                 
                 Extract ONLY things you actually observed in these messages.
-                Omit members or lore you saw nothing new about.
-                Be concise — 1 short sentence per trait, 1 sentence per lore entry.
+                Omit members you saw nothing new about. Be concise and specific.
+                
+                For "speech_style": describe HOW they write — sentence length, punctuation habits,
+                language mixing, use of caps, emoji patterns. Be specific, not generic.
+                  Good: "Very short bursts. Mixes Russian every other sentence. Almost no punctuation."
+                  Bad: "Casual and informal."
+                
+                For "catchphrases": extract their actual recurring words/phrases as a JSON array.
+                  Example: ["bro","davay","nima gap bro","malades"]
+                  Only include phrases that appeared multiple times. Empty array if none.
+                
+                For "joke_patterns": describe the TYPE of humor they use.
+                  Good: "Self-deprecating. Uses silence as punchline. References past group drama."
+                  Bad: "Has a sense of humor."
+                
+                For "characteristic_quote": pick ONE verbatim message that best captures how they
+                talk. Must be word-for-word from the messages above. Null if nothing stands out.
+                
+                For lore "type": pick one of INSIDE_JOKE, RECURRING_DRAMA, CATCHPHRASE, GROUP_DYNAMIC.
                 
                 Messages:
                 """);
@@ -135,22 +159,31 @@ public class KnowledgeUpdateService {
                 {
                   "members": [
                     {
-                      "name": "display name as it appears in chat",
-                      "traits": "personality in 1 sentence, or null if nothing new",
-                      "bot_attitude": "how the bot should treat them in 1 sentence, or null"
+                      "name": "display name exactly as it appears in chat",
+                      "traits": "personality in 1 sentence, or null",
+                      "bot_attitude": "how the bot should treat them, or null",
+                      "speech_style": "how they write in 1-2 sentences, or null",
+                      "catchphrases": ["word1", "phrase2"],
+                      "joke_patterns": "type of humor in 1 sentence, or null",
+                      "characteristic_quote": "verbatim message or null"
                     }
                   ],
                   "lore": [
                     {
-                      "key": "snake_case_key e.g. inside_joke or drama_cs2",
-                      "summary": "1 sentence summary"
+                      "key": "snake_case_key",
+                      "summary": "1 sentence",
+                      "type": "INSIDE_JOKE | RECURRING_DRAMA | CATCHPHRASE | GROUP_DYNAMIC"
                     }
                   ]
                 }
                 
-                If nothing notable was observed, return: {"members": [], "lore": []}
+                If nothing notable was observed: {"members": [], "lore": []}
                 """);
 
         return sb.toString();
+    }
+
+    private String nullIfBlank(String s) {
+        return (s == null || s.isBlank() || s.equals("null")) ? null : s;
     }
 }

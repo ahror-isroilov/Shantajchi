@@ -2,7 +2,10 @@ package uz.shantajchi.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
-import com.google.genai.types.*;
+import com.google.genai.types.Content;
+import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -10,74 +13,69 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import uz.shantajchi.bot.service.BotMoodService;
-import uz.shantajchi.media.MediaGroup;
-import uz.shantajchi.media.MediaStore;
+import uz.shantajchi.service.ConversationStateService.ConversationState;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Decides what the bot does for every message.
- *
- * Heat scoring is done by Gemini asynchronously — no static word lists.
- * Each incoming message is scored in the background; the score accumulates
- * in Redis and decays over time. When heat crosses a threshold, the bot
- * is more likely to jump in.
- *
+ * Decides what the bot does for every incoming message.
+ * <p>
+ * Primary signal: ConversationState from ConversationStateService (Redis, instant).
+ * Secondary signal: message counter cadence (fallback when state is CASUAL/DEAD).
+ * Background signal: Gemini heat scorer (async, accumulates in Redis, still used
+ * as a secondary momentum indicator alongside ConversationState).
+ * <p>
  * Actions:
- *   IGNORE          — say and do nothing
- *   REACT_ONLY      — emoji reaction on the message, no text
- *   MEDIA_ONLY      — drop a sticker or GIF silently, no Gemini call
- *   REPLY_ONLY      — text reply (may include a media tag from Gemini)
- *   REPLY_AND_REACT — text reply + emoji reaction
+ * IGNORE          — say and do nothing
+ * REACT_ONLY      — emoji reaction only
+ * REPLY_ONLY      — text reply, no reaction
+ * REPLY_AND_REACT — text reply + emoji reaction
  */
 @Slf4j
 @Service
 public class DecisionEngine {
 
     private final StringRedisTemplate redis;
-    private final BotResponseService  botResponseService;
-    private final ReactionService     reactionService;
-    private final BotMoodService      botMoodService;
-    private final Client              geminiClient;
-    private final String              modelId;
-    private final ChatContextBuffer   contextBuffer;
-    private final MediaStore mediaStore;
+    private final BotResponseService botResponseService;
+    private final ReactionService reactionService;
+    private final BotMoodService botMoodService;
+    private final ConversationStateService conversationStateService;
+    private final ChatContextBuffer contextBuffer;
+    private final Client geminiClient;
+    private final String modelId;
 
-    private static final int    MSG_TARGET_MIN      = 15;
-    private static final int    MSG_TARGET_MAX      = 80;
-    private static final long   SILENCE_MIN_SEC     = 60L * 30;
-    private static final long   SILENCE_MAX_SEC     = 60L * 60L * 48;
-    private static final long   COOLDOWN_MIN_SEC    = 60L * 2;
-    private static final long   COOLDOWN_MAX_SEC    = 60L * 20;
-    private static final int    HEAT_FIRE_THRESHOLD = 55;
-    private static final int    HEAT_DECAY_PER_MSG  = 3;
-    private static final double HEAT_MAX_REPLY_PROB = 0.55;
-    private static final double HEAT_MAX_REACT_PROB = 0.85;
-    private static final int    LOW_ENERGY_THRESHOLD = 25;
+    private static final int MSG_TARGET_MIN = 15;
+    private static final int MSG_TARGET_MAX = 80;
+    private static final long SILENCE_MIN_SEC = 60L * 30;
+    private static final long SILENCE_MAX_SEC = 60L * 60L * 48;
+    private static final long COOLDOWN_MIN_SEC = 60L * 2;
+    private static final long COOLDOWN_MAX_SEC = 60L * 20;
+    private static final int HEAT_DECAY_PER_MSG = 3;
+    private static final int LOW_ENERGY_THRESHOLD = 25;
 
-    private static final double MEDIA_ONLY_PROB = 0.30;
+    // ConversationState-based reply probabilities
+    private static final double PROB_ROAST_BATTLE_REPLY = 0.70;
+    private static final double PROB_ROAST_BATTLE_REACT = 0.20;
+    private static final double PROB_JOINT_LAUGH_REPLY = 0.50;
+    private static final double PROB_JOINT_LAUGH_REACT = 0.35;
+    private static final double PROB_DEBATE_REPLY = 0.40;
+    private static final double PROB_DEBATE_REACT = 0.30;
+    private static final double PROB_BUILDING_REPLY = 0.60;
+    private static final double PROB_BUILDING_REACT = 0.25;
+    private static final double PROB_RANDOM_REACT = 0.04;
 
     private static final String HEAT_SCORER_PROMPT = """
             You are a heat scorer for a Telegram group chat.
-            Analyze the message and return a single integer from 0 to 30 representing
-            how much "drama heat" it adds to the conversation.
-
-            High heat (15-30): direct insults, heated arguments, provocations, someone
-            getting personally attacked, strong disagreement, visible anger, roasting
-            that has gone too far, someone defending themselves aggressively.
-
-            Medium heat (5-14): mild teasing, light banter, competitive trash talk,
-            someone being dismissed, a controversial opinion, sarcasm with an edge.
-
-            Low heat (0-4): normal conversation, questions, greetings, neutral topics,
-            jokes without a target, sharing links, agreeing with each other.
-
-            Context of last few messages will be provided. Judge based on the FULL context,
-            not just the last message in isolation.
-
-            Reply with ONLY a single integer. Nothing else.
+            Return a single integer 0-30 representing drama heat added by the last message.
+            
+            High (15-30): direct insults, heated arguments, personal attacks, aggressive defence.
+            Medium (5-14): mild teasing, trash talk, controversial opinion, dismissal.
+            Low (0-4): normal chat, questions, greetings, neutral topics, agreement.
+            
+            Context of recent messages is provided. Judge based on FULL context, not isolation.
+            Reply with ONLY a single integer.
             """;
 
     public DecisionEngine(
@@ -85,24 +83,21 @@ public class DecisionEngine {
             BotResponseService botResponseService,
             ReactionService reactionService,
             BotMoodService botMoodService,
+            ConversationStateService conversationStateService,
             ChatContextBuffer contextBuffer,
-            MediaStore mediaStore,
             Client geminiClient,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String modelId
     ) {
-        this.redis             = redis;
+        this.redis = redis;
         this.botResponseService = botResponseService;
-        this.reactionService   = reactionService;
-        this.botMoodService    = botMoodService;
-        this.contextBuffer     = contextBuffer;
-        this.mediaStore        = mediaStore;
-        this.geminiClient      = geminiClient;
-        this.modelId           = modelId;
+        this.reactionService = reactionService;
+        this.botMoodService = botMoodService;
+        this.conversationStateService = conversationStateService;
+        this.contextBuffer = contextBuffer;
+        this.geminiClient = geminiClient;
+        this.modelId = modelId;
     }
-    /**
-     * Called for every regular message that isn't a direct mention or reply chain.
-     * Heat scoring fires async and never blocks this path.
-     */
+
     public void onMessage(Long groupId, String chatId, Message msg) {
         scoreHeatAsync(chatId, msg.getText());
 
@@ -116,46 +111,128 @@ public class DecisionEngine {
 
         if (action == BotAction.IGNORE) return;
 
-        if (action == BotAction.REACT_ONLY || action == BotAction.REPLY_AND_REACT) {
-            reactionService.reactRandom(chatId, msg.getMessageId());
+        ConversationState state = conversationStateService.getCurrent(groupId);
+
+        if (action == BotAction.REACT_ONLY) {
+            reactionService.reactRandom(chatId, msg.getMessageId(), state);
         }
 
-        switch (action) {
-            case REPLY_ONLY, REPLY_AND_REACT -> {
-                TriggerReason reason = resolveReason(chatId);
-                botResponseService.generateAndSend(groupId, chatId, reason);
-                resetTriggers(chatId);
-            }
-            case MEDIA_ONLY -> {
-                MediaGroup group = resolveMediaGroupFromHeat(chatId);
-                botResponseService.sendMediaOnly(chatId, group);
-                resetTriggers(chatId);
-            }
-            default -> { /* IGNORE, REACT_ONLY already handled above */ }
+        if (action == BotAction.REPLY_AND_REACT) {
+            // Delayed reaction — fires after text lands so it reads as genuine
+            reactionService.reactWithDelay(chatId, msg.getMessageId(), state);
+        }
+
+        if (action == BotAction.REPLY_ONLY || action == BotAction.REPLY_AND_REACT) {
+            TriggerReason reason = resolveReason(chatId, state);
+            botResponseService.generateAndSend(groupId, chatId, reason, state);
+            resetTriggers(chatId);
         }
     }
 
-    /**
-     * Silence waker — called by BotScheduler every 5 minutes per active group.
-     */
     public void onSilenceCheck(Long groupId, String chatId) {
         if (isInCooldown(chatId)) return;
 
-        long now      = Instant.now().getEpochSecond();
+        long now = Instant.now().getEpochSecond();
         long wakeTime = getLong(chatId, "silence_target",
                 now + randomLong(SILENCE_MIN_SEC, SILENCE_MAX_SEC));
 
         if (now >= wakeTime) {
             log.info("[DecisionEngine] Silence waker fired for group={}", groupId);
-            botResponseService.generateAndSend(groupId, chatId, TriggerReason.SILENCE_WAKER);
+            ConversationState state = conversationStateService.getCurrent(groupId);
+            botResponseService.generateAndSend(groupId, chatId, TriggerReason.SILENCE_WAKER, state);
             resetTriggers(chatId);
         }
     }
 
+    private BotAction decide(Long groupId, String chatId) {
+        int energy = botMoodService.getMood(groupId).getEnergy();
+
+        // Almost out of energy — very rarely do anything
+        if (energy < LOW_ENERGY_THRESHOLD) {
+            return ThreadLocalRandom.current().nextDouble() < 0.05
+                    ? BotAction.REACT_ONLY : BotAction.IGNORE;
+        }
+
+        double energyMod = energy / 100.0;
+        double roll = ThreadLocalRandom.current().nextDouble();
+
+        // Primary path: ConversationState-driven
+        ConversationState state = conversationStateService.getCurrent(groupId);
+        BotAction stateAction = decideFromState(state, energyMod, roll);
+        if (stateAction != null) return stateAction;
+
+        // Secondary path: message counter cadence (CASUAL / no state yet)
+        int count = getInt(chatId, "msg_count", 0);
+        int target = getInt(chatId, "msg_target", randomMsgTarget());
+
+        if (count >= target) {
+            return energy >= 60 ? BotAction.REPLY_ONLY
+                    : (roll < 0.5 ? BotAction.REPLY_ONLY : BotAction.REACT_ONLY);
+        }
+
+        // Small random reaction chance to stay alive even in quiet stretches
+        if (roll < PROB_RANDOM_REACT * energyMod) return BotAction.REACT_ONLY;
+
+        return BotAction.IGNORE;
+    }
+
+    /**
+     * Maps the live ConversationState to a BotAction.
+     * Returns null when the state doesn't warrant a state-driven decision
+     * (CASUAL / DEAD) — caller falls through to counter logic.
+     */
+    private BotAction decideFromState(ConversationState state, double energyMod, double roll) {
+        double momentumMod = state.momentum() / 100.0;
+
+        return switch (state.state()) {
+
+            case "ROAST_BATTLE" -> {
+                // Always want to join a roast — probability scales with momentum
+                double replyProb = PROB_ROAST_BATTLE_REPLY * momentumMod * energyMod;
+                double reactProb = PROB_ROAST_BATTLE_REACT * energyMod;
+                if (roll < replyProb) yield BotAction.REPLY_AND_REACT;
+                if (roll < replyProb + reactProb) yield BotAction.REACT_ONLY;
+                yield BotAction.IGNORE;
+            }
+
+            case "JOINT_LAUGH" -> {
+                // Join the laugh — reply or react, both feel natural
+                double replyProb = PROB_JOINT_LAUGH_REPLY * energyMod;
+                double reactProb = PROB_JOINT_LAUGH_REACT * energyMod;
+                if (roll < replyProb) yield BotAction.REPLY_ONLY;
+                if (roll < replyProb + reactProb) yield BotAction.REACT_ONLY;
+                yield BotAction.IGNORE;
+            }
+
+            case "DEBATE" -> {
+                // Drop a take into a debate — less likely than roast
+                double replyProb = PROB_DEBATE_REPLY * momentumMod * energyMod;
+                double reactProb = PROB_DEBATE_REACT * energyMod;
+                if (roll < replyProb) yield BotAction.REPLY_ONLY;
+                if (roll < replyProb + reactProb) yield BotAction.REACT_ONLY;
+                yield BotAction.IGNORE;
+            }
+
+            case "BUILDING" -> {
+                // Conversation is accelerating — jump in before it peaks
+                // bot_should_join flag is Gemini's direct opinion, boost probability if set
+                double boost = state.botShouldJoin() ? 1.3 : 1.0;
+                double replyProb = PROB_BUILDING_REPLY * momentumMod * energyMod * boost;
+                double reactProb = PROB_BUILDING_REACT * energyMod;
+                if (roll < replyProb) yield BotAction.REPLY_AND_REACT;
+                if (roll < replyProb + reactProb) yield BotAction.REACT_ONLY;
+                yield BotAction.IGNORE;
+            }
+
+            // CASUAL and DEAD fall through to counter logic
+            default -> null;
+        };
+    }
+
+
     @Async("botBackgroundExecutor")
     public void scoreHeatAsync(String chatId, String text) {
         if (text == null || text.isBlank()) return;
-
         try {
             List<String> recent = contextBuffer.getRecentMessages(chatId, 20);
             StringBuilder prompt = new StringBuilder("Recent messages:\n");
@@ -171,112 +248,45 @@ public class DecisionEngine {
 
             GenerateContentResponse response = geminiClient.models.generateContent(
                     modelId,
-                    List.of(Content.builder()
-                            .role("user")
-                            .parts(List.of(Part.fromText(prompt.toString())))
-                            .build()),
+                    List.of(Content.builder().role("user")
+                            .parts(List.of(Part.fromText(prompt.toString()))).build()),
                     config
             );
 
-            String raw   = response.text().trim();
-            int    score = Integer.parseInt(raw.replaceAll("[^0-9]", ""));
-            score = Math.min(30, Math.max(0, score));
-
+            int score = Math.min(30, Math.max(0,
+                    Integer.parseInt(response.text().trim().replaceAll("[^0-9]", ""))));
             int current = getInt(chatId, "heat", 0);
             int newHeat = Math.min(100, Math.max(0, current - HEAT_DECAY_PER_MSG) + score);
             set(chatId, "heat", newHeat);
 
-            log.debug("[DecisionEngine] Heat scored: chatId={} score={} total={}", chatId, score, newHeat);
-
         } catch (NumberFormatException e) {
             int current = getInt(chatId, "heat", 0);
             set(chatId, "heat", Math.max(0, current - HEAT_DECAY_PER_MSG));
-            log.debug("[DecisionEngine] Heat score parse failed for chatId={}, decaying only", chatId);
         } catch (Exception e) {
             log.warn("[DecisionEngine] Heat scoring failed for chatId={}: {}", chatId, e.getMessage());
         }
     }
 
-    private BotAction decide(Long groupId, String chatId) {
-        int energy = botMoodService.getMood(groupId).getEnergy();
-
-        if (energy < LOW_ENERGY_THRESHOLD) {
-            return ThreadLocalRandom.current().nextDouble() < 0.05
-                    ? BotAction.REACT_ONLY
-                    : BotAction.IGNORE;
-        }
-
-        int    heat      = getInt(chatId, "heat", 0);
-        int    count     = getInt(chatId, "msg_count", 0);
-        int    target    = getInt(chatId, "msg_target", randomMsgTarget());
-        double energyMod = energy / 100.0;
-
-        if (heat >= HEAT_FIRE_THRESHOLD) {
-            double heatRatio = (double)(heat - HEAT_FIRE_THRESHOLD) / (100 - HEAT_FIRE_THRESHOLD);
-            double replyProb = HEAT_MAX_REPLY_PROB * heatRatio * energyMod;
-            double reactProb = HEAT_MAX_REACT_PROB * heatRatio * energyMod;
-            double roll      = ThreadLocalRandom.current().nextDouble();
-
-            if (roll < replyProb)             return maybeMediaOnly(BotAction.REPLY_AND_REACT);
-            if (roll < replyProb + reactProb) return BotAction.REACT_ONLY;
-        }
-
-        if (count >= target) {
-            if (energy >= 60) return maybeMediaOnly(BotAction.REPLY_ONLY);
-            return ThreadLocalRandom.current().nextDouble() < 0.5
-                    ? maybeMediaOnly(BotAction.REPLY_ONLY)
-                    : BotAction.REACT_ONLY;
-        }
-
-        if (ThreadLocalRandom.current().nextDouble() < 0.04 * energyMod) {
-            return ThreadLocalRandom.current().nextDouble() < 0.30
-                    ? BotAction.MEDIA_ONLY
-                    : BotAction.REACT_ONLY;
-        }
-
-        return BotAction.IGNORE;
-    }
-
-    private BotAction maybeMediaOnly(BotAction intended) {
-        return ThreadLocalRandom.current().nextDouble() < MEDIA_ONLY_PROB
-                ? BotAction.MEDIA_ONLY
-                : intended;
-    }
-
-    private MediaGroup resolveMediaGroupFromHeat(String chatId) {
-        int heat = getInt(chatId, "heat", 0);
-
-        if (heat >= HEAT_FIRE_THRESHOLD) {
-            MediaGroup[] spicy = {
-                    MediaGroup.lmao, MediaGroup.roast, MediaGroup.clown,
-                    MediaGroup.wtf,  MediaGroup.lmao,  MediaGroup.cringe
-            };
-            return spicy[ThreadLocalRandom.current().nextInt(spicy.length)];
-        }
-
-        MediaGroup[] chill = {
-                MediaGroup.npc,    MediaGroup.aura,    MediaGroup.agree,
-                MediaGroup.weird,  MediaGroup.malades, MediaGroup.fire,
-                MediaGroup.excited
+    private TriggerReason resolveReason(String chatId, ConversationState state) {
+        return switch (state.state()) {
+            case "ROAST_BATTLE", "DEBATE" -> TriggerReason.DRAMA_HEAT;
+            case "JOINT_LAUGH" -> TriggerReason.JOINT_LAUGH;
+            case "BUILDING" -> TriggerReason.BUILDING;
+            default -> {
+                int heat = getInt(chatId, "heat", 0);
+                int count = getInt(chatId, "msg_count", 0);
+                int target = getInt(chatId, "msg_target", randomMsgTarget());
+                yield (heat >= 40) ? TriggerReason.DRAMA_HEAT : TriggerReason.MESSAGE_COUNTER;
+            }
         };
-        return chill[ThreadLocalRandom.current().nextInt(chill.length)];
-    }
-
-    private TriggerReason resolveReason(String chatId) {
-        int heat   = getInt(chatId, "heat", 0);
-        int count  = getInt(chatId, "msg_count", 0);
-        int target = getInt(chatId, "msg_target", randomMsgTarget());
-        if (heat >= HEAT_FIRE_THRESHOLD) return TriggerReason.DRAMA_HEAT;
-        if (count >= target)             return TriggerReason.MESSAGE_COUNTER;
-        return TriggerReason.MESSAGE_COUNTER;
     }
 
     private void resetTriggers(String chatId) {
         long now = Instant.now().getEpochSecond();
-        set(chatId, "last_spoke",     now);
-        set(chatId, "msg_count",      0);
-        set(chatId, "msg_target",     randomMsgTarget());
-        set(chatId, "heat",           0);
+        set(chatId, "last_spoke", now);
+        set(chatId, "msg_count", 0);
+        set(chatId, "msg_target", randomMsgTarget());
+        set(chatId, "heat", 0);
         set(chatId, "silence_target", now + randomLong(SILENCE_MIN_SEC, SILENCE_MAX_SEC));
         set(chatId, "cooldown_until", now + randomLong(COOLDOWN_MIN_SEC, COOLDOWN_MAX_SEC));
     }
@@ -284,20 +294,43 @@ public class DecisionEngine {
     private boolean isInCooldown(String chatId) {
         return Instant.now().getEpochSecond() < getLong(chatId, "cooldown_until", 0L);
     }
+    private String key(String chatId, String field) {
+        return "bot:" + chatId + ":" + field;
+    }
 
-    private String key(String chatId, String field)              { return "bot:" + chatId + ":" + field; }
-    private String get(String chatId, String field)               { return redis.opsForValue().get(key(chatId, field)); }
-    private void   set(String chatId, String field, Object value) { redis.opsForValue().set(key(chatId, field), String.valueOf(value)); }
-    private void   increment(String chatId, String field)         { redis.opsForValue().increment(key(chatId, field)); }
-    private int    getInt (String chatId, String field, int  def) { String v = get(chatId, field); return v == null ? def : Integer.parseInt(v);  }
-    private long   getLong(String chatId, String field, long def) { String v = get(chatId, field); return v == null ? def : Long.parseLong(v);    }
-    private int    randomMsgTarget()                              { return ThreadLocalRandom.current().nextInt(MSG_TARGET_MIN, MSG_TARGET_MAX + 1); }
-    private long   randomLong(long min, long max)                 { return ThreadLocalRandom.current().nextLong(min, max + 1); }
+    private String get(String chatId, String field) {
+        return redis.opsForValue().get(key(chatId, field));
+    }
+
+    private void set(String chatId, String field, Object value) {
+        redis.opsForValue().set(key(chatId, field), String.valueOf(value));
+    }
+
+    private void increment(String chatId, String field) {
+        redis.opsForValue().increment(key(chatId, field));
+    }
+
+    private int getInt(String chatId, String f, int d) {
+        String v = get(chatId, f);
+        return v == null ? d : Integer.parseInt(v);
+    }
+
+    private long getLong(String chatId, String f, long d) {
+        String v = get(chatId, f);
+        return v == null ? d : Long.parseLong(v);
+    }
+
+    private int randomMsgTarget() {
+        return ThreadLocalRandom.current().nextInt(MSG_TARGET_MIN, MSG_TARGET_MAX + 1);
+    }
+
+    private long randomLong(long min, long max) {
+        return ThreadLocalRandom.current().nextLong(min, max + 1);
+    }
 
     public enum BotAction {
         IGNORE,
         REACT_ONLY,
-        MEDIA_ONLY,
         REPLY_ONLY,
         REPLY_AND_REACT
     }
@@ -306,6 +339,8 @@ public class DecisionEngine {
         DRAMA_HEAT,
         MESSAGE_COUNTER,
         SILENCE_WAKER,
+        JOINT_LAUGH,
+        BUILDING,
         NONE
     }
 }

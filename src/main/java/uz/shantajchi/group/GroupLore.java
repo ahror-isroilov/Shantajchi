@@ -2,6 +2,7 @@ package uz.shantajchi.group;
 
 import jakarta.persistence.*;
 import lombok.*;
+
 import java.time.OffsetDateTime;
 
 @Entity
@@ -13,13 +14,18 @@ public class GroupLore {
     private GroupLoreId id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("groupId")
-    @JoinColumn(name = "group_id")
+    @JoinColumn(name = "group_id", referencedColumnName = "group_id",
+            insertable = false, updatable = false)
     private Group group;
 
     @Column(name = "summary", nullable = false, columnDefinition = "TEXT")
     private String summary;
 
+    @Builder.Default
+    @Column(name = "type", nullable = false)
+    private String type = "INSIDE_JOKE";
+
+    @Builder.Default
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();
 

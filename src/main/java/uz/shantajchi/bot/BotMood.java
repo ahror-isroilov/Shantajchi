@@ -8,29 +8,25 @@ import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "bot_mood")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class BotMood {
+
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @Column(name = "group_id")
+    private Long groupId;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "group_id", nullable = false, unique = true)
-    private Group group;
-
+    @Builder.Default
     @Column(name = "mood", nullable = false)
     private String mood = "neutral";
 
+    @Builder.Default
     @Column(name = "energy", nullable = false)
     private Short energy = 60;
 
     @Column(name = "reason", columnDefinition = "TEXT")
     private String reason;
 
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt = OffsetDateTime.now();
 
@@ -39,3 +35,4 @@ public class BotMood {
         updatedAt = OffsetDateTime.now();
     }
 }
+ 

@@ -33,10 +33,12 @@ bot:
   telegram:
     token: ${BOT_TOKEN:token}
     username: ${BOT_USERNAME:username}
+  name: ${BOT_NAME:Dony}
 
   gemini:
     api-key: ${GEMINI_API_KEY:key}
-    model-id: ${GEMINI_MODEL:gemini-3.0-flash}
+    model-id: ${GEMINI_MODEL:gemini-3-flash-preview}
+    lite-model: ${GEMINI_LITE_MODEL:gemini-3.1-flash-lite-preview}
 
   scheduler:
     silence-check-ms: 300000

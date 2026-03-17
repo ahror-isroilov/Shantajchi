@@ -11,6 +11,5 @@ import java.util.Optional;
 @Repository
 public interface GroupLoreRepository extends JpaRepository<GroupLore, Long> {
     List<GroupLore> findByIdGroupId(Long groupId);
-
     Optional<GroupLore> findById(GroupLoreId id);
 }

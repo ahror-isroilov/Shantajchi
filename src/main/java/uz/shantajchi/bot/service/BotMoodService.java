@@ -6,44 +6,42 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.repository.BotMoodRepository;
-import uz.shantajchi.group.Group;
-import uz.shantajchi.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
+import java.util.Set;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class BotMoodService {
+
     private final BotMoodRepository botMoodRepository;
-    private final GroupRepository groupRepository;
+    // GroupRepository no longer needed — BotMood.groupId IS the Telegram chat ID
 
-    public static final String MOOD_NEUTRAL = "neutral";
-    public static final String MOOD_AMUSED = "amused";
-    public static final String MOOD_ENGAGED = "engaged";
-    public static final String MOOD_BORED = "bored";
-    public static final String MOOD_ANNOYED = "annoyed";
-    public static final String MOOD_TIRED = "tired";
+    public static final String MOOD_NEUTRAL  = "neutral";
+    public static final String MOOD_AMUSED   = "amused";
+    public static final String MOOD_ENGAGED  = "engaged";
+    public static final String MOOD_BORED    = "bored";
+    public static final String MOOD_ANNOYED  = "annoyed";
+    public static final String MOOD_TIRED    = "tired";
 
-    private static final java.util.Set<String> VALID_MOODS = java.util.Set.of(
+    private static final Set<String> VALID_MOODS = Set.of(
             MOOD_NEUTRAL, MOOD_AMUSED, MOOD_ENGAGED, MOOD_BORED, MOOD_ANNOYED, MOOD_TIRED
     );
 
     @Transactional(readOnly = true)
     public BotMood getMood(Long groupId) {
-        return botMoodRepository.findByGroupGroupId(groupId)
-                .orElseGet(() -> defaultMood(groupId));
+        return botMoodRepository.findByGroupId(groupId)
+                .orElseGet(() -> defaultMood());
     }
 
     @Transactional(readOnly = true)
     public String buildMoodBlock(Long groupId) {
         BotMood mood = getMood(groupId);
-
         String energyDescription = describeEnergy(mood.getEnergy());
         String reasonLine = (mood.getReason() != null && !mood.getReason().isBlank())
                 ? "\nNote: " + mood.getReason()
                 : "";
-
         return """
                 [BOT CURRENT STATE]
                 Mood: %s
@@ -54,19 +52,13 @@ public class BotMoodService {
 
     @Transactional
     public void updateMood(Long groupId, String mood, int energy, String reason) {
-        String safeMood = VALID_MOODS.contains(mood) ? mood : MOOD_NEUTRAL;
-        int safeEnergy = Math.max(0, Math.min(100, energy));
+        String safeMood   = VALID_MOODS.contains(mood) ? mood : MOOD_NEUTRAL;
+        int    safeEnergy = Math.max(0, Math.min(100, energy));
 
-        BotMood entity = botMoodRepository.findByGroupGroupId(groupId)
-                .orElseGet(() -> {
-                    Group group = groupRepository.findByGroupId(groupId)
-                            .orElseThrow(() -> new IllegalStateException("Group not found: " + groupId));
-                    return BotMood.builder()
-                            .group(group)
-                            .mood(MOOD_NEUTRAL)
-                            .energy((short) 60)
-                            .build();
-                });
+        BotMood entity = botMoodRepository.findByGroupId(groupId)
+                .orElseGet(() -> BotMood.builder()
+                        .groupId(groupId)
+                        .build());
 
         entity.setMood(safeMood);
         entity.setEnergy((short) safeEnergy);
@@ -74,16 +66,17 @@ public class BotMoodService {
         entity.setUpdatedAt(OffsetDateTime.now());
 
         botMoodRepository.save(entity);
-        log.info("[BotMood] group={} mood={} energy={} reason={}",
-                groupId, safeMood, safeEnergy, reason);
+        log.info("[BotMood] group={} mood={} energy={} reason={}", groupId, safeMood, safeEnergy, reason);
     }
 
     @Transactional
     public void decayEnergy(Long groupId, int decayAmount) {
-        BotMood mood = getMood(groupId);
-        int newEnergy = Math.max(0, mood.getEnergy() - decayAmount);
+        BotMood mood     = getMood(groupId);
+        int     newEnergy = Math.max(0, mood.getEnergy() - decayAmount);
 
-        if (newEnergy <= 10 && !mood.getMood().equals(MOOD_TIRED) && !mood.getMood().equals(MOOD_BORED)) {
+        if (newEnergy <= 10
+                && !mood.getMood().equals(MOOD_TIRED)
+                && !mood.getMood().equals(MOOD_BORED)) {
             mood.setMood(MOOD_TIRED);
             mood.setReason("Energy drained from inactivity.");
         }
@@ -93,8 +86,7 @@ public class BotMoodService {
         botMoodRepository.save(mood);
     }
 
-    private BotMood defaultMood(Long groupId) {
-        // Return an in-memory default — not persisted, just for safe fallback
+    private BotMood defaultMood() {
         BotMood fallback = new BotMood();
         fallback.setMood(MOOD_NEUTRAL);
         fallback.setEnergy((short) 60);

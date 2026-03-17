@@ -18,7 +18,7 @@ public class WebhookController {
     @PostMapping("/shantajchi-webhook")
     public ResponseEntity<Void> onUpdate(@RequestBody Update update) {
         if (update == null) return ResponseEntity.ok().build();
-        log.debug("[Webhook] Update #{}", update.getUpdateId());
+        log.info("[Webhook] Update #{}", update.getUpdateId());
         listener.onUpdate(update);
         return ResponseEntity.ok().build();
     }

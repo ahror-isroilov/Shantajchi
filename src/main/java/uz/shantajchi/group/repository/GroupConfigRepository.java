@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.group.GroupConfig;
 
 import java.util.Optional;
@@ -15,9 +16,10 @@ public interface GroupConfigRepository extends JpaRepository<GroupConfig, Long> 
     Optional<GroupConfig> findByGroupGroupId(Long groupId);
 
     @Modifying
+    @Transactional
     @Query(value = """
             INSERT INTO group_config (group_id, bot_name, base_mood, response_rate, updated_at)
-            SELECT id, 'Shantajchi', 'neutral', 50, NOW()
+            SELECT group_id, 'Shantajchi', 'neutral', 50, NOW()
             FROM groups WHERE group_id = :groupId
             ON CONFLICT (group_id) DO NOTHING
             """, nativeQuery = true)
