@@ -57,7 +57,6 @@ public class BotResponseService {
         this.botName = botName;
     }
 
-    // ── Direct reply ──────────────────────────────────────────────────────────
 
     public void handleDirectReply(Long groupId, Message incomingMsg) {
         String chatId = incomingMsg.getChatId().toString();
@@ -76,7 +75,7 @@ public class BotResponseService {
         // Async: maybe send a contextual sticker after a delay
         String finalReply = reply;
         Thread.ofVirtual().start(() -> {
-            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId);
+            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
             if (decision.hasMedia()) {
                 sleep(decision.delayMs());
                 sendMedia(chatId, decision);
@@ -98,7 +97,7 @@ public class BotResponseService {
 
         String finalReply = reply;
         Thread.ofVirtual().start(() -> {
-            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId);
+            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
             if (decision.hasMedia()) {
                 sleep(decision.delayMs());
                 sendMedia(chatId, decision);
@@ -115,7 +114,7 @@ public class BotResponseService {
                 chatId, reason, state.state());
 
         // Step 1: get media decision synchronously — this may tell us to skip Gemini
-        MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason);
+        MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason, groupId);
 
         // Step 2: MEDIA_ONLY — skip Gemini entirely
         if (decision.isMediaOnly()) {
@@ -166,7 +165,7 @@ public class BotResponseService {
                 ConversationState finalState = state;
                 Thread.ofVirtual().start(() -> {
                     MediaDecision async = mediaDecisionEngine.decideAmbiguous(
-                            finalReply, chatId, finalState);
+                            finalReply, chatId, finalState, groupId);
                     if (async.hasMedia()) {
                         sleep(async.delayMs());
                         sendMedia(chatId, async);
@@ -175,8 +174,6 @@ public class BotResponseService {
             }
         }
     }
-
-    // ── Media dispatch ────────────────────────────────────────────────────────
 
     private void sendMedia(String chatId, MediaDecision decision) {
         if (!decision.hasMedia()) return;

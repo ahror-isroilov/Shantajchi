@@ -13,6 +13,7 @@ import uz.shantajchi.media.MediaDecision.Mode;
 import uz.shantajchi.media.MediaGroup;
 import uz.shantajchi.media.MediaStore;
 import uz.shantajchi.media.MediaType;
+import uz.shantajchi.group.GroupConfigService;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
@@ -46,10 +47,11 @@ import java.util.concurrent.ThreadLocalRandom;
 @Service
 public class MediaDecisionEngine {
 
-    private final MediaStore mediaStore;
-    private final ChatContextBuffer contextBuffer;
-    private final Client geminiClient;
-    private final String liteModel;
+    private final MediaStore         mediaStore;
+    private final ChatContextBuffer  contextBuffer;
+    private final GroupConfigService groupConfigService;
+    private final Client             geminiClient;
+    private final String             liteModel;
 
 
     // ROAST_BATTLE
@@ -89,13 +91,15 @@ public class MediaDecisionEngine {
     public MediaDecisionEngine(
             MediaStore mediaStore,
             ChatContextBuffer contextBuffer,
+            GroupConfigService groupConfigService,
             @Value("${bot.gemini.api-key}") String apiKey,
-            @Value("${bot.gemini.lite-model:gemini-2.0-flash-lite}") String liteModel
+            @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModel
     ) {
-        this.mediaStore = mediaStore;
-        this.contextBuffer = contextBuffer;
-        this.liteModel = liteModel;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.mediaStore         = mediaStore;
+        this.contextBuffer      = contextBuffer;
+        this.groupConfigService = groupConfigService;
+        this.liteModel          = liteModel;
+        this.geminiClient       = Client.builder().apiKey(apiKey).build();
     }
 
     /**
@@ -106,18 +110,18 @@ public class MediaDecisionEngine {
      * For ambiguous states, returns TEXT_ONLY here and lets
      * decideAmbiguousAsync() fire after text is sent.
      */
-    public MediaDecision decideProactive(ConversationState state, TriggerReason reason) {
+    public MediaDecision decideProactive(ConversationState state, TriggerReason reason,
+                                         Long groupId) {
+        if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
         return switch (state.state()) {
 
             case "ROAST_BATTLE" -> {
                 double roll = roll();
                 if (roll < ROAST_MEDIA_ONLY_PROB) {
-                    // Pure sticker — no text
-                    yield resolve(Mode.MEDIA_ONLY, pickRoastType(), pickRoastGroup(), 0);
+                    yield resolveIfEnabled(Mode.MEDIA_ONLY, pickRoastType(), pickRoastGroup(), 0, groupId);
                 }
                 if (roll < ROAST_MEDIA_ONLY_PROB + ROAST_TEXT_THEN_MEDIA) {
-                    yield resolve(Mode.TEXT_THEN_MEDIA, pickRoastType(), pickRoastGroup(),
-                            shortDelay());
+                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, pickRoastType(), pickRoastGroup(), shortDelay(), groupId);
                 }
                 yield MediaDecision.textOnly();
             }
@@ -125,51 +129,47 @@ public class MediaDecisionEngine {
             case "JOINT_LAUGH" -> {
                 double roll = roll();
                 if (roll < LAUGH_MEDIA_ONLY_PROB) {
-                    yield resolve(Mode.MEDIA_ONLY, MediaType.GIF, MediaGroup.lmao, 0);
+                    yield resolveIfEnabled(Mode.MEDIA_ONLY, MediaType.GIF, MediaGroup.lmao, 0, groupId);
                 }
                 if (roll < LAUGH_MEDIA_ONLY_PROB + LAUGH_TEXT_THEN_MEDIA) {
                     MediaType t = roll() < 0.5 ? MediaType.ST : MediaType.GIF;
-                    yield resolve(Mode.TEXT_THEN_MEDIA, t, MediaGroup.lmao, shortDelay());
+                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, t, MediaGroup.lmao, shortDelay(), groupId);
                 }
                 yield MediaDecision.textOnly();
             }
 
             case "SILENCE_WAKER" -> {
                 if (roll() < SILENCE_MEDIA_ONLY_PROB) {
-                    // Voice or sticker to kick things off
                     boolean useVoice = roll() < 0.4;
-                    MediaType type = useVoice ? MediaType.VOICE : MediaType.ST;
-                    MediaGroup group = useVoice ? pickFrom(MediaGroup.wtf, MediaGroup.awkward)
-                            : MediaGroup.npc;
-                    yield resolve(Mode.MEDIA_ONLY, type, group, 0);
+                    MediaType type   = useVoice ? MediaType.VOICE : MediaType.ST;
+                    MediaGroup group = useVoice
+                            ? pickFrom(MediaGroup.wtf, MediaGroup.awkward) : MediaGroup.npc;
+                    yield resolveIfEnabled(Mode.MEDIA_ONLY, type, group, 0, groupId);
                 }
-                // Otherwise text-first, sticker optionally after
                 if (roll() < 0.30) {
-                    yield resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST,
-                            pickFrom(MediaGroup.npc, MediaGroup.wtf), shortDelay());
+                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
+                            pickFrom(MediaGroup.npc, MediaGroup.wtf), shortDelay(), groupId);
                 }
                 yield MediaDecision.textOnly();
             }
 
             case "BUILDING" -> {
                 if (roll() < BUILDING_TEXT_THEN_MEDIA) {
-                    yield resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST,
-                            pickFrom(MediaGroup.fire, MediaGroup.excited), shortDelay());
+                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
+                            pickFrom(MediaGroup.fire, MediaGroup.excited), shortDelay(), groupId);
                 }
                 yield MediaDecision.textOnly();
             }
 
             case "DEBATE" -> {
-                // Low probability — drop a sticker take
                 if (roll() < 0.20) {
-                    yield resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST,
+                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
                             pickFrom(MediaGroup.aura, MediaGroup.politician, MediaGroup.respect),
-                            shortDelay());
+                            shortDelay(), groupId);
                 }
                 yield MediaDecision.textOnly();
             }
 
-            // CASUAL, DEAD, unknown — Path B handles these async
             default -> MediaDecision.textOnly();
         };
     }
@@ -182,38 +182,30 @@ public class MediaDecisionEngine {
      * @param botReplyText the text the bot just sent (used as sentiment input)
      * @param chatId       for pulling context messages
      */
-    public MediaDecision decideForDirectReply(String botReplyText, String chatId) {
+    public MediaDecision decideForDirectReply(String botReplyText, String chatId, Long groupId) {
+        if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
+        if (!groupConfigService.isMediaTypeEnabled(groupId, MediaType.ST)) return MediaDecision.textOnly();
         if (roll() >= DIRECT_MEDIA_PROB) return MediaDecision.textOnly();
 
-        // Try sentiment on the reply text + recent chat
         MediaGroup group = scanSentiment(botReplyText, chatId);
         if (group == null) return MediaDecision.textOnly();
 
-        // Prefer sticker for direct replies — voice/GIF feels too heavy
-        MediaType type = MediaType.ST;
-        return resolve(Mode.TEXT_THEN_MEDIA, type, group, longDelay());
+        return resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST, group, longDelay());
     }
 
-    /**
-     * Ambiguous-state async path.
-     * Called by BotResponseService AFTER text has been sent, on a virtual thread.
-     * Returns a MediaDecision that BotResponseService will execute with the
-     * appropriate delay already baked in.
-     *
-     * @param botReplyText the text the bot just sent
-     * @param chatId       for context
-     * @param state        current conversation state
-     */
     public MediaDecision decideAmbiguous(String botReplyText, String chatId,
-                                         ConversationState state) {
+                                         ConversationState state, Long groupId) {
+        if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
         if (roll() >= SENTIMENT_MEDIA_PROB) return MediaDecision.textOnly();
 
         MediaGroup group = scanSentiment(botReplyText, chatId);
         if (group == null) return MediaDecision.textOnly();
 
-        boolean preferGif = state.momentum() >= 50 && roll() < 0.3;
+        boolean preferGif = state.momentum() >= 50 && roll() < 0.3
+                && groupConfigService.isMediaTypeEnabled(groupId, MediaType.GIF);
         MediaType type = preferGif ? MediaType.GIF : MediaType.ST;
 
+        if (!groupConfigService.isMediaTypeEnabled(groupId, type)) return MediaDecision.textOnly();
         return resolve(Mode.TEXT_THEN_MEDIA, type, group, longDelay());
     }
 
@@ -270,6 +262,16 @@ public class MediaDecisionEngine {
         };
     }
 
+
+    /** Resolves media only if the type is enabled in group config. */
+    private MediaDecision resolveIfEnabled(Mode mode, MediaType type, MediaGroup group,
+                                           int delayMs, Long groupId) {
+        if (!groupConfigService.isMediaTypeEnabled(groupId, type)) {
+            log.debug("[MediaDecision] {} disabled for group={} — skipping", type, groupId);
+            return MediaDecision.textOnly();
+        }
+        return resolve(mode, type, group, delayMs);
+    }
 
     private MediaDecision resolve(Mode mode, MediaType type, MediaGroup group, int delayMs) {
         String fileId = mediaStore.randomFileId(type, group);

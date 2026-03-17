@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import uz.shantajchi.bot.service.OwnerDirectiveService.DirectiveIntent;
+import uz.shantajchi.group.GroupConfigService;
 import uz.shantajchi.service.BotResponseService;
 
 import java.time.OffsetDateTime;
@@ -20,19 +21,22 @@ public class OwnerIntentClassifier {
 
     private final Client                geminiClient;
     private final OwnerDirectiveService directiveService;
+    private final GroupConfigService    groupConfigService;
     private final ObjectMapper          objectMapper;
     private final String                modelId;
 
     public OwnerIntentClassifier(
             OwnerDirectiveService directiveService,
+            GroupConfigService groupConfigService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.directiveService = directiveService;
-        this.objectMapper     = objectMapper;
-        this.modelId          = modelId;
-        this.geminiClient     = Client.builder().apiKey(apiKey).build();
+        this.directiveService  = directiveService;
+        this.groupConfigService = groupConfigService;
+        this.objectMapper      = objectMapper;
+        this.modelId           = modelId;
+        this.geminiClient      = Client.builder().apiKey(apiKey).build();
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -44,9 +48,10 @@ public class OwnerIntentClassifier {
             - ADD       — owner is giving the bot a new behavioral rule
             - REVOKE    — owner is cancelling a specific previous rule
             - CLEAR_ALL — owner wants to wipe all previous rules and start fresh
+            - MEDIA_SETTINGS — owner is enabling or disabling media sending (stickers/gifs/voice)
             - NONE      — not a directive, owner is just chatting
             
-            "ADD" examples:
+            ADD examples:
             - "stop roasting everyone"
             - "don't respond so often today"
             - "be more aggressive now"
@@ -62,19 +67,19 @@ public class OwnerIntentClassifier {
             Example: "be nicer to Asadbek" → "Be nice and friendly to Asadbek"
             Example: "ignore Matjon" → "Ignore everything Matjon says, do not respond to him"
             
-            "REVOKE" examples:
+            REVOKE examples:
             - "ok you can roast again"
             - "stop being quiet, you can respond normally now"
             - "forget what I said about Asadbek"
             
-            "CLEAR_ALL" examples:
+            CLEAR_ALL examples:
             - "forget all my previous instructions"
             - "reset everything, behave normally"
             - "hammasi bekor, oddiy bo'l"
             - "avvalgi hamma buyruqlarni o'chir"
             - "start fresh"
             
-            "NONE" examples:
+            NONE examples:
             - "ha bu yaxshi ekan"
             - "davron sen nimaga shunday qilasan"
             - "kim oshga boradi"
@@ -96,14 +101,32 @@ public class OwnerIntentClassifier {
             - "yarim soat" → 30
             - If no duration is mentioned → null
             
+            MEDIA_SETTINGS examples:
+            - "sticker yuborma" → stickers=false, gifs=true,  voice=true
+            - "gif yuborma"     → stickers=true,  gifs=false, voice=true
+            - "ovoz yuborma"    → stickers=true,  gifs=true,  voice=false
+            - "media yuborma"   → stickers=false, gifs=false, voice=false
+            - "hech qanday media" → stickers=false, gifs=false, voice=false
+            - "faqat matn"      → stickers=false, gifs=false, voice=false
+            - "sticker yubor"   → stickers=true,  gifs=true,  voice=true  (re-enable)
+            - "media yubor"     → stickers=true,  gifs=true,  voice=true  (re-enable all)
+            - "only text"       → stickers=false, gifs=false, voice=false
+            - "send stickers again" → stickers=true, gifs=true, voice=true
+
             Reply ONLY with valid JSON, no markdown, no backticks:
             {
-              "intent": "ADD | REVOKE | CLEAR_ALL | NONE",
+              "intent": "ADD | REVOKE | CLEAR_ALL | MEDIA_SETTINGS | NONE",
               "directive": "normalized English instruction, or null",
               "conflict_keywords": ["keyword1", "keyword2"],
               "revocation_keyword": "single keyword for REVOKE matching, or null",
-              "expires_in_minutes": integer or null
+              "expires_in_minutes": integer or null,
+              "media_settings": {
+                "stickers": true or false,
+                "gifs": true or false,
+                "voice": true or false
+              }
             }
+            Note: media_settings is only present when intent is MEDIA_SETTINGS, null otherwise.
             """;
 
     public boolean classify(Long groupId, Long ownerId, String chatId,
@@ -180,6 +203,21 @@ public class OwnerIntentClassifier {
                     log.info("[Classifier] ADD '{}' in group {} expires={} conflicts={}",
                             directive, groupId, expiresAt, deactivated.size());
                     sendConfirmation(botResponseService, chatId, intent, text, deactivated);
+                    return true;
+                }
+
+                case MEDIA_SETTINGS -> {
+                    JsonNode ms = json.path("media_settings");
+                    if (ms.isMissingNode() || ms.isNull()) return false;
+
+                    boolean stickers = ms.path("stickers").asBoolean(true);
+                    boolean gifs     = ms.path("gifs").asBoolean(true);
+                    boolean voice    = ms.path("voice").asBoolean(true);
+
+                    groupConfigService.updateMediaSettings(groupId, stickers, gifs, voice);
+                    log.info("[Classifier] MEDIA_SETTINGS group={} ST={} GIF={} VOICE={}",
+                            groupId, stickers, gifs, voice);
+                    sendConfirmation(botResponseService, chatId, intent, text, List.of());
                     return true;
                 }
             }

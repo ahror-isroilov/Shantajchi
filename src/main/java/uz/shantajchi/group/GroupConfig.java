@@ -31,6 +31,18 @@ public class GroupConfig {
     @Column(name = "response_rate", nullable = false)
     private Short responseRate = 50;
 
+    @Builder.Default
+    @Column(name = "media_stickers_enabled", nullable = false)
+    private Boolean mediaStickersEnabled = true;
+
+    @Builder.Default
+    @Column(name = "media_gifs_enabled", nullable = false)
+    private Boolean mediaGifsEnabled = true;
+
+    @Builder.Default
+    @Column(name = "media_voice_enabled", nullable = false)
+    private Boolean mediaVoiceEnabled = true;
+
     @Column(name = "custom_prompt", columnDefinition = "TEXT")
     private String customPrompt;
 

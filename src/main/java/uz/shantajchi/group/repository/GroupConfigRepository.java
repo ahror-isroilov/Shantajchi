@@ -24,4 +24,19 @@ public interface GroupConfigRepository extends JpaRepository<GroupConfig, Long> 
             ON CONFLICT (group_id) DO NOTHING
             """, nativeQuery = true)
     void insertIfAbsent(@Param("groupId") Long groupId);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            UPDATE GroupConfig c SET
+                c.mediaStickersEnabled = :stickers,
+                c.mediaGifsEnabled     = :gifs,
+                c.mediaVoiceEnabled    = :voice,
+                c.updatedAt            = CURRENT_TIMESTAMP
+            WHERE c.group.groupId = :groupId
+            """)
+    int updateMediaSettings(@Param("groupId")  Long    groupId,
+                            @Param("stickers") boolean stickers,
+                            @Param("gifs")     boolean gifs,
+                            @Param("voice")    boolean voice);
 }

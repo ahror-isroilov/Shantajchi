@@ -38,7 +38,7 @@ public class GroupService {
 
         if (existing.isPresent()) {
             Group group = existing.get();
-            group.setActive(true);
+            group.setActive(false);
             group.setTitle(title);
             group.setOwnerId(ownerId); // update owner in case it changed
             group.setLastActiveAt(OffsetDateTime.now());
@@ -52,7 +52,7 @@ public class GroupService {
                 .ownerId(ownerId)
                 .title(title)
                 .language("uz")
-                .active(true)
+                .active(false)
                 .addedAt(OffsetDateTime.now())
                 .lastActiveAt(OffsetDateTime.now())
                 .build();

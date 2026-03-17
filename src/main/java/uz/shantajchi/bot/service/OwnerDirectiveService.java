@@ -13,6 +13,7 @@ import uz.shantajchi.bot.OwnerDirective;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
 import uz.shantajchi.group.Group;
 import uz.shantajchi.group.repository.GroupRepository;
+import uz.shantajchi.service.MediaFilterService;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -26,12 +27,14 @@ import java.util.stream.Collectors;
 public class OwnerDirectiveService {
 
     private final OwnerDirectiveRepository directiveRepository;
-    private final GroupRepository          groupRepository;
-    private final MemberKnowledgeService   memberKnowledgeService;
-    private final Client                   geminiClient;
-    private final ObjectMapper             objectMapper;
-    private final String                   modelId;
+    private final GroupRepository groupRepository;
+    private final MemberKnowledgeService memberKnowledgeService;
+    private final MediaFilterService mediaFilterService;
+    private final Client geminiClient;
+    private final ObjectMapper objectMapper;
+    private final String modelId;
 
+    // Matches @username in any text
     private static final Pattern MENTION_PATTERN = Pattern.compile("@(\\w+)");
 
     private static final String CONFIRMATION_SYSTEM = """
@@ -46,37 +49,25 @@ public class OwnerDirectiveService {
             - Echo their intent back casually in your own words — show you understood
             - Never say what you "updated" or "removed" — just respond like a person would
             - Typos are fine. No formal punctuation needed.
-            
-            Examples:
-            Owner: "hammaga yaxshi muomalada bo'l"
-            You: "bo'ldi oka, endi hammaga yaxshi gapiraman"
-            
-            Owner: "stop roasting everyone"
-            You: "xop, roast yo'q endi"
-            
-            Owner: "forget everything I told you"
-            You: "okay, hamma narsa o'chirildi — yangidan boshlaymiz"
-            
-            Owner: "insult @user4 for 5 minutes"
-            You: "xop, user4 bilan gaplashamiz"
             """;
 
     public OwnerDirectiveService(
             OwnerDirectiveRepository directiveRepository,
             GroupRepository groupRepository,
             MemberKnowledgeService memberKnowledgeService,
+            MediaFilterService mediaFilterService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.directiveRepository   = directiveRepository;
-        this.groupRepository       = groupRepository;
+        this.directiveRepository = directiveRepository;
+        this.groupRepository = groupRepository;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.objectMapper          = objectMapper;
-        this.modelId               = modelId;
-        this.geminiClient          = Client.builder().apiKey(apiKey).build();
+        this.mediaFilterService = mediaFilterService;
+        this.objectMapper = objectMapper;
+        this.modelId = modelId;
+        this.geminiClient = Client.builder().apiKey(apiKey).build();
     }
-
 
     /**
      * Saves a new directive. If the raw text contains @mentions, resolves them
@@ -108,6 +99,7 @@ public class OwnerDirectiveService {
 
         log.info("[Directives] Saved '{}' for group {} target_user={} expires={} (conflicts removed: {})",
                 directive, groupId, targetUserId, expiresAt, deactivated.size());
+        mediaFilterService.invalidate(groupId);
         return deactivated;
     }
 
@@ -129,6 +121,7 @@ public class OwnerDirectiveService {
                     log.info("[Directives] Revoked id={} group={}: {}", d.getId(), groupId, d.getDirective());
                 });
 
+        if (!revoked.isEmpty()) mediaFilterService.invalidate(groupId);
         return revoked;
     }
 
@@ -136,6 +129,7 @@ public class OwnerDirectiveService {
     public int deactivateAll(Long groupId) {
         int count = directiveRepository.deactivateAllByGroupId(groupId, OffsetDateTime.now());
         log.info("[Directives] Cleared all {} directives for group {}", count, groupId);
+        mediaFilterService.invalidate(groupId);
         return count;
     }
 
@@ -175,6 +169,7 @@ public class OwnerDirectiveService {
         return deactivated;
     }
 
+    // ── Context block ─────────────────────────────────────────────────────────
 
     /**
      * Builds the directive block injected into the system prompt.
@@ -206,6 +201,7 @@ public class OwnerDirectiveService {
                 """.formatted(lines);
     }
 
+    // ── Confirmation ──────────────────────────────────────────────────────────
 
     public String buildConfirmation(DirectiveIntent intent, String rawOwnerMessage,
                                     List<String> deactivated) {
@@ -226,20 +222,23 @@ public class OwnerDirectiveService {
         }
 
         return switch (intent) {
-            case ADD       -> "xop, esladim";
-            case REVOKE    -> deactivated.isEmpty() ? "nima o'chirishni bilmadim" : "bo'ldi, o'chirildi";
+            case ADD -> "xop, esladim";
+            case REVOKE -> deactivated.isEmpty() ? "nima o'chirishni bilmadim" : "bo'ldi, o'chirildi";
             case CLEAR_ALL -> "hammasi tozalandi";
+            case MEDIA_SETTINGS -> "xop, o'zgartirdim";
         };
     }
 
     private String intentFallbackHint(DirectiveIntent intent) {
         return switch (intent) {
-            case ADD       -> "follow this new rule";
-            case REVOKE    -> "cancel that previous rule";
+            case ADD -> "follow this new rule";
+            case REVOKE -> "cancel that previous rule";
             case CLEAR_ALL -> "forget all previous instructions";
+            case MEDIA_SETTINGS -> "update media sending settings";
         };
     }
 
+    // ── Username → user_id resolution ─────────────────────────────────────────
 
     /**
      * Scans raw owner text for @mentions and returns the user_id of the first
@@ -260,6 +259,7 @@ public class OwnerDirectiveService {
         return null;
     }
 
+    // ── Semantic conflict check ───────────────────────────────────────────────
 
     private List<OwnerDirective> semanticConflictCheck(String newDirective,
                                                        List<OwnerDirective> candidates) {
@@ -300,7 +300,7 @@ public class OwnerDirectiveService {
             }
 
             JsonNode json = objectMapper.readTree(raw);
-            JsonNode ids  = json.path("conflicting_ids");
+            JsonNode ids = json.path("conflicting_ids");
             if (!ids.isArray()) return List.of();
 
             List<Long> conflictingIds = new ArrayList<>();
@@ -316,6 +316,7 @@ public class OwnerDirectiveService {
         }
     }
 
+    // ── Scheduled expiry ──────────────────────────────────────────────────────
 
     @Scheduled(fixedDelay = 60_000)
     @Transactional
@@ -324,5 +325,5 @@ public class OwnerDirectiveService {
         if (count > 0) log.info("[Directives] Expired {} timed-out directives", count);
     }
 
-    public enum DirectiveIntent { ADD, REVOKE, CLEAR_ALL }
+    public enum DirectiveIntent {ADD, REVOKE, CLEAR_ALL, MEDIA_SETTINGS}
 }
