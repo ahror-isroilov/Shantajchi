@@ -26,6 +26,8 @@ spring:
       host: redis
       port: 6379
 admin:
+  token-encryption:
+    key: ${ADMIN_TOKEN_ENC_KEY}
   jwt:
     secret: ${ADMIN_JWT_SECRET}
     expiration-ms: 86400000
