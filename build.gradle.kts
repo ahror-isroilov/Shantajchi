@@ -51,6 +51,7 @@ dependencies {
     implementation("com.google.guava:guava:33.2.1-jre")
 
     implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
 
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")

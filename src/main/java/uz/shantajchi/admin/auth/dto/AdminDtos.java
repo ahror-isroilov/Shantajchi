@@ -13,24 +13,18 @@ import java.util.Map;
 public final class AdminDtos {
 
     private AdminDtos() {
-    }   // utility class — no instances
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Analytics
-    // ══════════════════════════════════════════════════════════════════════════
+    }
 
     public record AnalyticsSummaryDto(
             int totalGroups,
             int activeGroups,
             int totalMembers,
             int activeDirectives,
+            int registeredBots,
+            int totalBotGroups,
             Map<String, Long> moodDistribution   // "neutral" → 5, "amused" → 2, …
     ) {
     }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Groups
-    // ══════════════════════════════════════════════════════════════════════════
 
     public record GroupSummaryDto(
             Long groupId,
@@ -57,10 +51,6 @@ public final class AdminDtos {
     ) {
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Group Config
-    // ══════════════════════════════════════════════════════════════════════════
-
     public record GroupConfigDto(
             String botName,
             String baseMood,
@@ -78,10 +68,6 @@ public final class AdminDtos {
     ) {
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Bot Mood
-    // ══════════════════════════════════════════════════════════════════════════
-
     public record BotMoodDto(
             String mood,
             int energy,
@@ -89,10 +75,6 @@ public final class AdminDtos {
             OffsetDateTime updatedAt
     ) {
     }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Owner Directives
-    // ══════════════════════════════════════════════════════════════════════════
 
     public record DirectiveSummaryDto(
             Long id,
@@ -105,10 +87,6 @@ public final class AdminDtos {
     ) {
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Member Profiles
-    // ══════════════════════════════════════════════════════════════════════════
-
     public record MemberProfileDto(
             Long userId,
             String name,
@@ -120,10 +98,6 @@ public final class AdminDtos {
             OffsetDateTime lastUpdated
     ) {
     }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Media Items
-    // ══════════════════════════════════════════════════════════════════════════
 
     public record MediaItemDto(
             Long id,
@@ -148,10 +122,6 @@ public final class AdminDtos {
             String description
     ) {
     }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // Admin Users  (SUPER_ADMIN only)
-    // ══════════════════════════════════════════════════════════════════════════
 
     public record AdminUserDto(
             Long id,
@@ -187,18 +157,86 @@ public final class AdminDtos {
     ) {
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Group status toggle
-    // ══════════════════════════════════════════════════════════════════════════
-
     public record UpdateGroupStatusRequest(
             @NotNull Boolean active
     ) {
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // Paginated wrapper
-    // ══════════════════════════════════════════════════════════════════════════
+    /**
+     * Summary row — used in the "My Bots" list.
+     */
+    public record RegisteredBotDto(
+            Long id,
+            String botUsername,
+            String botName,
+            boolean active,
+            int groupCount,
+            int unhealthyGroupCount,
+            OffsetDateTime registeredAt
+    ) {
+    }
+
+    /**
+     * Full detail for a single bot, including all group assignments.
+     */
+    public record RegisteredBotDetailDto(
+            Long id,
+            String botUsername,
+            String botName,
+            String personality,
+            boolean active,
+            List<BotGroupAssignmentDto> groups,
+            OffsetDateTime registeredAt
+    ) {
+    }
+
+    /**
+     * Register a new white-label bot.
+     * plainToken is used to call getMe + setWebhook, then encrypted at rest.
+     * It is NEVER stored raw and NEVER returned in any response.
+     */
+    public record RegisterBotRequest(
+            @NotBlank String plainToken,
+            String personality
+    ) {
+    }
+
+    /**
+     * Update personality only. Token cannot be changed after registration.
+     */
+    public record UpdateBotRequest(String personality) {
+    }
+
+
+    public record BotGroupAssignmentDto(
+            Long id,
+            Long groupId,
+            String groupTitle,
+            String onboardingStatus,
+            String onboardingNotes,
+            OffsetDateTime lastCheckedAt,
+            OffsetDateTime addedAt
+    ) {
+    }
+
+    public record AddGroupRequest(@NotNull Long groupId) {
+    }
+
+    /**
+     * Result of a verify call — includes step-by-step fix instructions
+     * so the frontend can render them directly without hardcoding.
+     */
+    public record VerifyGroupResponse(
+            Long assignmentId,
+            Long groupId,
+            String groupTitle,
+            String status,
+            String notes,
+            List<String> fixStepsA,
+            List<String> fixStepsB,
+            OffsetDateTime checkedAt
+    ) {
+    }
 
     public record PageDto<T>(
             List<T> content,

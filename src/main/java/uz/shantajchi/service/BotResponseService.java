@@ -8,37 +8,19 @@ import org.telegram.telegrambots.meta.api.methods.send.*;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.media.MediaDecision;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
 
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * All bot output — text, media, and reactions — flows through here.
- * <p>
- * Sequence logic per path:
- * <p>
- * Direct reply (mention / reply-to-bot):
- * 1. Generate text (Gemini)
- * 2. Send text immediately
- * 3. After text: ask MediaDecisionEngine for a contextual sticker (low prob, async)
- * <p>
- * Proactive (DecisionEngine-triggered):
- * 1. Ask MediaDecisionEngine for a decision synchronously
- * — if MEDIA_ONLY: skip Gemini, send media, done
- * — otherwise: generate text (Gemini, maybe mimic mode)
- * 2. Sequence text + media per MediaDecision.mode and delayMs
- * <p>
- * Media is dispatched via the private sendMedia() method — MediaSenderService
- * tag-parsing is gone, this class owns the send calls directly.
- */
 @Slf4j
 @Service
 public class BotResponseService {
 
     private final GeminiService geminiService;
-    private final TelegramClient telegramClient;
+    private final TelegramClient mainTelegramClient;
     private final MediaDecisionEngine mediaDecisionEngine;
     private final ChatContextBuffer contextBuffer;
     private final String botName;
@@ -51,137 +33,146 @@ public class BotResponseService {
                               ChatContextBuffer contextBuffer,
                               @Value("${bot.name:Mantyor}") String botName) {
         this.geminiService = geminiService;
-        this.telegramClient = telegramClient;
+        this.mainTelegramClient = telegramClient;
         this.mediaDecisionEngine = mediaDecisionEngine;
         this.contextBuffer = contextBuffer;
         this.botName = botName;
     }
 
-
-    public void handleDirectReply(Long groupId, Message incomingMsg) {
+    public void handleDirectReply(Long groupId, Message incomingMsg, BotContext ctx) {
         String chatId = incomingMsg.getChatId().toString();
         String senderName = resolveSenderName(incomingMsg);
         Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
         String text = incomingMsg.getText();
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
 
         log.info("[BotResponse] Direct reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
-        sendChatAction(chatId);
+        sendChatAction(chatId, client);
 
         String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, text);
         if (reply == null || reply.isBlank()) return;
 
-        sendText(chatId, reply, incomingMsg.getMessageId());
+        sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
 
-        // Async: maybe send a contextual sticker after a delay
         String finalReply = reply;
         Thread.ofVirtual().start(() -> {
             MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
             if (decision.hasMedia()) {
                 sleep(decision.delayMs());
-                sendMedia(chatId, decision);
+                sendMedia(chatId, decision, client);
+            }
+        });
+    }
+
+    public void handleDirectReply(Long groupId, Message incomingMsg) {
+        handleDirectReply(groupId, incomingMsg, null);
+    }
+
+    public void handleDirectMediaReply(Long groupId, Message incomingMsg,
+                                       String senderName, String userMessage, BotContext ctx) {
+        String chatId = incomingMsg.getChatId().toString();
+        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
+
+        log.info("[BotResponse] Media+caption reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
+        sendChatAction(chatId, client);
+
+        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage);
+        if (reply == null || reply.isBlank()) return;
+
+        sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+
+        String finalReply = reply;
+        Thread.ofVirtual().start(() -> {
+            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
+            if (decision.hasMedia()) {
+                sleep(decision.delayMs());
+                sendMedia(chatId, decision, client);
             }
         });
     }
 
     public void handleDirectMediaReply(Long groupId, Message incomingMsg,
                                        String senderName, String userMessage) {
-        String chatId = incomingMsg.getChatId().toString();
-        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
-        log.info("[BotResponse] Media+caption reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
-        sendChatAction(chatId);
-
-        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage);
-        if (reply == null || reply.isBlank()) return;
-
-        sendText(chatId, reply, incomingMsg.getMessageId());
-
-        String finalReply = reply;
-        Thread.ofVirtual().start(() -> {
-            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
-            if (decision.hasMedia()) {
-                sleep(decision.delayMs());
-                sendMedia(chatId, decision);
-            }
-        });
+        handleDirectMediaReply(groupId, incomingMsg, senderName, userMessage, null);
     }
-
-    // ── Proactive ─────────────────────────────────────────────────────────────
 
     public void generateAndSend(Long groupId, String chatId,
                                 TriggerReason reason,
-                                ConversationState state) {
-        log.info("[BotResponse] Proactive. chatId={} reason={} state={}",
-                chatId, reason, state.state());
+                                ConversationState state,
+                                BotContext ctx) {
+        log.info("[BotResponse] Proactive. chatId={} reason={} state={}", chatId, reason, state.state());
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
 
-        // Step 1: get media decision synchronously — this may tell us to skip Gemini
         MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason, groupId);
 
-        // Step 2: MEDIA_ONLY — skip Gemini entirely
         if (decision.isMediaOnly()) {
             log.info("[BotResponse] MEDIA_ONLY — skipping Gemini for chatId={}", chatId);
-            sendMedia(chatId, decision);
+            sendMedia(chatId, decision, client);
             return;
         }
 
-        // Step 3: generate text (maybe mimic mode)
-        sendChatAction(chatId);
+        sendChatAction(chatId, client);
         String reply = shouldMimic(state)
                 ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant())
                 : geminiService.generateProactive(groupId, chatId, reason, state);
 
         if (reply == null || reply.isBlank()) {
-            // Text generation failed but we might still have media queued
-            if (decision.hasMedia()) sendMedia(chatId, decision);
+            if (decision.hasMedia()) sendMedia(chatId, decision, client);
             return;
         }
 
-        // Step 4: sequence delivery based on mode
         switch (decision.mode()) {
-
             case TEXT_THEN_MEDIA -> {
-                sendText(chatId, reply, null);
-                String finalReply = reply;
+                sendText(chatId, reply, null, client, effectiveBotName);
                 MediaDecision finalDecision = decision;
                 Thread.ofVirtual().start(() -> {
                     sleep(finalDecision.delayMs());
-                    sendMedia(chatId, finalDecision);
+                    sendMedia(chatId, finalDecision, client);
                 });
             }
-
             case MEDIA_THEN_TEXT -> {
-                sendMedia(chatId, decision);
-                String finalReply = reply;
+                sendMedia(chatId, decision, client);
                 int delay = decision.delayMs();
                 Thread.ofVirtual().start(() -> {
                     sleep(delay);
-                    sendText(chatId, finalReply, null);
+                    sendText(chatId, reply, null, client, effectiveBotName);
                 });
             }
-
-            // TEXT_ONLY (no media decided) — check if we need ambiguous async path
             default -> {
-                sendText(chatId, reply, null);
-                String finalReply = reply;
+                sendText(chatId, reply, null, client, effectiveBotName);
                 ConversationState finalState = state;
                 Thread.ofVirtual().start(() -> {
                     MediaDecision async = mediaDecisionEngine.decideAmbiguous(
-                            finalReply, chatId, finalState, groupId);
+                            reply, chatId, finalState, groupId);
                     if (async.hasMedia()) {
                         sleep(async.delayMs());
-                        sendMedia(chatId, async);
+                        sendMedia(chatId, async, client);
                     }
                 });
             }
         }
     }
 
-    private void sendMedia(String chatId, MediaDecision decision) {
+    public void generateAndSend(Long groupId, String chatId,
+                                TriggerReason reason,
+                                ConversationState state) {
+        generateAndSend(groupId, chatId, reason, state, null);
+    }
+
+    private void sendMedia(String chatId, MediaDecision decision, TelegramClient client) {
         if (!decision.hasMedia()) return;
         try {
             switch (decision.type()) {
-                case ST -> sendSticker(chatId, decision.fileId());
-                case GIF -> sendGif(chatId, decision.fileId());
-                case VOICE -> sendVoice(chatId, decision.fileId());
+                case ST ->
+                        client.execute(SendSticker.builder().chatId(chatId).sticker(new InputFile(decision.fileId())).build());
+                case GIF ->
+                        client.execute(SendVideo.builder().chatId(chatId).video(new InputFile(decision.fileId())).build());
+                case VOICE ->
+                        client.execute(SendVoice.builder().chatId(chatId).voice(new InputFile(decision.fileId())).build());
             }
             log.info("[BotResponse] Sent {} {} to {}", decision.type(), decision.group(), chatId);
         } catch (Exception e) {
@@ -190,48 +181,45 @@ public class BotResponseService {
         }
     }
 
-    private void sendSticker(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendSticker.builder()
-                .chatId(chatId)
-                .sticker(new InputFile(fileId))
-                .build());
-    }
-
-    private void sendGif(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendVideo.builder()
-                .chatId(chatId)
-                .video(new InputFile(fileId))
-                .build());
-    }
-
-    private void sendVoice(String chatId, String fileId) throws Exception {
-        telegramClient.execute(SendVoice.builder()
-                .chatId(chatId)
-                .voice(new InputFile(fileId))
-                .build());
-    }
-
-
-    public void sendText(String chatId, String text, Integer replyToMessageId) {
+    /**
+     * Primary sendText — used internally with full context.
+     * Pushes sent message into context buffer so the bot can reference what it just said.
+     */
+    private void sendText(String chatId, String text, Integer replyToMessageId,
+                          TelegramClient client, String effectiveBotName) {
         if (text == null || text.isBlank()) return;
         try {
-            SendMessage sendMessage = new SendMessage(chatId, text);
-            if (replyToMessageId != null) sendMessage.setReplyToMessageId(replyToMessageId);
-            telegramClient.execute(sendMessage);
-
-            contextBuffer.push(chatId, botName, text, null);
+            SendMessage msg = new SendMessage(chatId, text);
+            if (replyToMessageId != null) msg.setReplyToMessageId(replyToMessageId);
+            client.execute(msg);
+            contextBuffer.push(chatId, effectiveBotName, text, null);
         } catch (Exception e) {
             log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e.getMessage());
         }
     }
 
+    public void sendText(String chatId, String text, Integer replyToMessageId) {
+        sendText(chatId, text, replyToMessageId, mainTelegramClient, botName);
+    }
+
     public void sendChatAction(String chatId) {
+        sendChatAction(chatId, mainTelegramClient);
+    }
+
+    private void sendChatAction(String chatId, TelegramClient client) {
         try {
-            telegramClient.execute(SendChatAction.builder()
+            client.execute(SendChatAction.builder()
                     .chatId(chatId).action(ActionType.TYPING.toString()).build());
         } catch (Exception e) {
             log.debug("[BotResponse] sendChatAction failed: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Returns the white-label bot's client if ctx is present, otherwise the main bot's client.
+     */
+    private TelegramClient resolveClient(BotContext ctx) {
+        return (ctx != null && ctx.client() != null) ? ctx.client() : mainTelegramClient;
     }
 
     private boolean shouldMimic(ConversationState state) {

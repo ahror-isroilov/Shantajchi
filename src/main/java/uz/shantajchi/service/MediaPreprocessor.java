@@ -13,33 +13,19 @@ import org.telegram.telegrambots.meta.api.objects.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.Voice;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.shantajchi.admin.bots.BotContext;
 
 import java.io.InputStream;
 import java.net.URI;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Preprocesses voice and image messages into text descriptions
- * before the DecisionEngine evaluates them.
- * <p>
- * Voice  -> sync  (blocks update handler — ensures context is ready for decision)
- * Images -> async (fire-and-forget virtual thread — context arrives shortly after)
- * <p>
- * Caption behaviour:
- * If the message has a caption, the media description is enriched with it
- * and a direct Gemini reply is triggered immediately via BotResponseService.
- * Without a caption the result is just buffered — DecisionEngine decides later.
- * <p>
- * Model: gemini-2.5-flash-lite — cheapest multimodal model, sufficient for
- * transcription and brief image descriptions.
- */
 @Slf4j
 @Service
 public class MediaPreprocessor {
 
     private final Client geminiClient;
-    private final TelegramClient telegramClient;
+    private final TelegramClient mainTelegramClient;
     private final ChatContextBuffer contextBuffer;
     private final BotResponseService botResponseService;
 
@@ -54,19 +40,16 @@ public class MediaPreprocessor {
                              ChatContextBuffer contextBuffer,
                              BotResponseService botResponseService) {
         this.geminiClient = geminiClient;
-        this.telegramClient = telegramClient;
+        this.mainTelegramClient = telegramClient;
         this.contextBuffer = contextBuffer;
         this.botResponseService = botResponseService;
     }
 
-    /**
-     * Transcribes a voice message and pushes it to the context buffer.
-     * If the message has a caption, also triggers a direct Gemini reply.
-     * SYNC — caller blocks until transcription is done.
-     *
-     * @return transcribed text, or null on failure
-     */
     public String processVoiceSync(Message msg, String senderName, Long groupId) {
+        return processVoiceSync(msg, senderName, groupId, null);
+    }
+
+    public String processVoiceSync(Message msg, String senderName, Long groupId, BotContext ctx) {
         Voice voice = msg.getVoice();
         if (voice == null) return null;
 
@@ -74,7 +57,7 @@ public class MediaPreprocessor {
         String caption = msg.getCaption();
 
         try {
-            byte[] audioBytes = downloadFile(voice.getFileId());
+            byte[] audioBytes = downloadFile(voice.getFileId(), resolveClient(ctx));
             if (audioBytes == null) return null;
 
             log.debug("[Media] Transcribing voice from {} ({} bytes)", senderName, audioBytes.length);
@@ -91,7 +74,6 @@ public class MediaPreprocessor {
             if (transcription == null || transcription.isBlank()) return null;
             transcription = transcription.strip();
 
-            // Build context entry — include caption so history is self-contained
             String contextEntry = caption != null && !caption.isBlank()
                     ? "[voice + caption: \"" + caption + "\"] " + transcription
                     : "[voice] " + transcription;
@@ -99,10 +81,9 @@ public class MediaPreprocessor {
             contextBuffer.push(chatId, senderName, contextEntry);
             log.info("[Media] Voice processed for {}: {}", senderName, truncate(transcription, 80));
 
-            // Caption = user is asking/saying something about the voice — reply directly
             if (caption != null && !caption.isBlank()) {
                 String userMessage = "\"" + caption + "\" [voice said: " + transcription + "]";
-                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage);
+                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage, ctx);
             }
 
             return transcription;
@@ -113,14 +94,13 @@ public class MediaPreprocessor {
         }
     }
 
-
-    /**
-     * Describes a photo and pushes it to the context buffer.
-     * If the message has a caption, also triggers a direct Gemini reply.
-     * ASYNC — returns immediately to caller.
-     */
     @Async("botBackgroundExecutor")
     public void processImageAsync(Message msg, String senderName, Long groupId) {
+        processImageAsync(msg, senderName, groupId, null);
+    }
+
+    @Async("botBackgroundExecutor")
+    public void processImageAsync(Message msg, String senderName, Long groupId, BotContext ctx) {
         List<PhotoSize> photos = msg.getPhoto();
         if (photos == null || photos.isEmpty()) return;
 
@@ -132,7 +112,7 @@ public class MediaPreprocessor {
                 .orElse(photos.get(photos.size() - 1));
 
         try {
-            byte[] imageBytes = downloadFile(best.getFileId());
+            byte[] imageBytes = downloadFile(best.getFileId(), resolveClient(ctx));
             if (imageBytes == null) return;
 
             log.debug("[Media] Describing image from {} ({} bytes)", senderName, imageBytes.length);
@@ -156,10 +136,9 @@ public class MediaPreprocessor {
             contextBuffer.push(chatId, senderName, contextEntry);
             log.info("[Media] Image processed for {}: {}", senderName, truncate(description, 80));
 
-            // Caption = user is saying something about the image — reply directly
             if (caption != null && !caption.isBlank()) {
                 String userMessage = "\"" + caption + "\" [photo shows: " + description + "]";
-                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage);
+                botResponseService.handleDirectMediaReply(groupId, msg, senderName, userMessage, ctx);
             }
 
         } catch (Exception e) {
@@ -167,11 +146,14 @@ public class MediaPreprocessor {
         }
     }
 
+    private TelegramClient resolveClient(BotContext ctx) {
+        return (ctx != null && ctx.client() != null) ? ctx.client() : mainTelegramClient;
+    }
 
-    private byte[] downloadFile(String fileId) {
+    private byte[] downloadFile(String fileId, TelegramClient client) {
         try {
             org.telegram.telegrambots.meta.api.objects.File tgFile =
-                    telegramClient.execute(GetFile.builder().fileId(fileId).build());
+                    client.execute(GetFile.builder().fileId(fileId).build());
 
             String url = "https://api.telegram.org/file/bot" + botToken
                     + "/" + tgFile.getFilePath();

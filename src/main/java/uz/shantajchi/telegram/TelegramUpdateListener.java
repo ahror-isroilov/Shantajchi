@@ -1,6 +1,5 @@
 package uz.shantajchi.telegram;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -10,6 +9,8 @@ import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.bot.service.KnowledgeUpdateService;
 import uz.shantajchi.bot.service.MemberKnowledgeService;
 import uz.shantajchi.bot.service.MoodUpdateService;
@@ -22,7 +23,6 @@ import java.util.Optional;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class TelegramUpdateListener {
 
     private final GroupService groupService;
@@ -36,11 +36,35 @@ public class TelegramUpdateListener {
     private final ConversationStateService conversationStateService;
     private final StringRedisTemplate redis;
     private final MediaPreprocessor mediaPreprocessor;
+    private final TelegramClient mainTelegramClient;
 
     @Value("${bot.telegram.username}")
-    private String botUsername;
+    private String mainBotUsername;
 
+    public TelegramUpdateListener(GroupService groupService, OwnerIntentClassifier ownerIntentClassifier, DecisionEngine decisionEngine, BotResponseService botResponseService, ChatContextBuffer contextBuffer, MoodUpdateService moodUpdateService, KnowledgeUpdateService knowledgeUpdateService, MemberKnowledgeService memberKnowledgeService, ConversationStateService conversationStateService, StringRedisTemplate redis, MediaPreprocessor mediaPreprocessor, TelegramClient telegramClient, @Value("${bot.telegram.username}") String mainBotUsername) {
+        this.groupService = groupService;
+        this.ownerIntentClassifier = ownerIntentClassifier;
+        this.decisionEngine = decisionEngine;
+        this.botResponseService = botResponseService;
+        this.contextBuffer = contextBuffer;
+        this.moodUpdateService = moodUpdateService;
+        this.knowledgeUpdateService = knowledgeUpdateService;
+        this.memberKnowledgeService = memberKnowledgeService;
+        this.conversationStateService = conversationStateService;
+        this.redis = redis;
+        this.mediaPreprocessor = mediaPreprocessor;
+        this.mainTelegramClient = telegramClient;
+        this.mainBotUsername = mainBotUsername;
+    }
+
+    // Main bot entry point — builds a default BotContext and delegates
     public void onUpdate(Update update) {
+        BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername, null, null, mainTelegramClient);
+        onUpdate(update, ctx);
+    }
+
+    // White-label and main bot shared entry point
+    public void onUpdate(Update update, BotContext ctx) {
         if (update.hasMyChatMember()) {
             handleMyChatMember(update.getMyChatMember());
             return;
@@ -69,17 +93,12 @@ public class TelegramUpdateListener {
         String chatIdStr = String.valueOf(chatId);
         String replyToName = resolveReplyToName(msg);
 
-        // ── Owner directive gate ──────────────────────────────────────────────
-        // Only fires when the owner is explicitly addressing the bot
         if (userId != null) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
-            if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg)) {
-                String textToClassify = hasVoice
-                        ? mediaPreprocessor.processVoiceSync(msg, sender, chatId)
-                        : msg.getText();
+            if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg, ctx)) {
+                String textToClassify = hasVoice ? mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx) : msg.getText();
 
-                boolean wasDirective = ownerIntentClassifier.classify(
-                        chatId, userId, chatIdStr, textToClassify, botResponseService);
+                boolean wasDirective = ownerIntentClassifier.classify(chatId, userId, chatIdStr, textToClassify, botResponseService);
 
                 if (wasDirective) {
                     log.info("[Listener] Owner directive handled — skipping normal flow");
@@ -87,8 +106,6 @@ public class TelegramUpdateListener {
                     return;
                 }
 
-                // Not a directive — if it was a voice message, processVoiceSync already
-                // transcribed and buffered it above. Don't process it again below.
                 if (hasVoice && textToClassify != null) {
                     touchActivity(chatId, chatIdStr, userId, sender, username);
                     conversationStateService.maybeSnapshot(chatId, chatIdStr);
@@ -98,15 +115,13 @@ public class TelegramUpdateListener {
             }
         }
 
-        // ── Context buffering ─────────────────────────────────────────────────
         if (hasVoice) {
-            // All voice messages (including owner's non-directive ones) get transcribed
-            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId);
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx);
             if (transcription == null) {
                 contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
             }
         } else if (hasPhoto) {
-            mediaPreprocessor.processImageAsync(msg, sender, chatId);
+            mediaPreprocessor.processImageAsync(msg, sender, chatId, ctx);
         } else {
             contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
         }
@@ -114,51 +129,45 @@ public class TelegramUpdateListener {
         touchActivity(chatId, chatIdStr, userId, sender, username);
         conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
-        // ── Routing ───────────────────────────────────────────────────────────
         if (hasVoice || hasPhoto) {
             if (msg.getCaption() == null || msg.getCaption().isBlank()) {
-                decisionEngine.onMessage(chatId, chatIdStr, msg);
+                decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
             }
             return;
         }
 
-        if (isDirectMention(msg.getText())) {
-            botResponseService.handleDirectReply(chatId, msg);
+        if (isDirectMention(msg.getText(), ctx)) {
+            botResponseService.handleDirectReply(chatId, msg, ctx);
             return;
         }
 
         if (isReplyToBot(msg)) {
-            botResponseService.handleDirectReply(chatId, msg);
+            botResponseService.handleDirectReply(chatId, msg, ctx);
             return;
         }
 
-        decisionEngine.onMessage(chatId, chatIdStr, msg);
+        decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private boolean isAddressedToBot(Message msg) {
-        return isDirectMention(msg.getText())
-                || isDirectMention(msg.getCaption())
-                || isReplyToBot(msg);
+    private boolean isAddressedToBot(Message msg, BotContext ctx) {
+        return isDirectMention(msg.getText(), ctx) || isDirectMention(msg.getCaption(), ctx) || isReplyToBot(msg);
     }
 
-    private boolean isDirectMention(String text) {
-        return text != null && text.contains("@" + botUsername);
+    private boolean isDirectMention(String text, BotContext ctx) {
+        if (text == null) return false;
+        String username = ctx != null ? ctx.botUsername() : mainBotUsername;
+        return text.contains("@" + username);
     }
 
     private boolean isReplyToBot(Message msg) {
-        return msg.isReply()
-                && msg.getReplyToMessage() != null
-                && msg.getReplyToMessage().getFrom() != null
-                && msg.getReplyToMessage().getFrom().getIsBot();
+        return msg.isReply() && msg.getReplyToMessage() != null && msg.getReplyToMessage().getFrom() != null && msg.getReplyToMessage().getFrom().getIsBot();
     }
 
     private String resolveReplyToName(Message msg) {
         if (!msg.isReply()) return null;
         Message replied = msg.getReplyToMessage();
         if (replied == null || replied.getFrom() == null) return null;
-        if (Boolean.TRUE.equals(replied.getFrom().getIsBot())) return null;
+        if (replied.getFrom().getIsBot()) return null;
         String first = replied.getFrom().getFirstName();
         String last = replied.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
@@ -166,13 +175,9 @@ public class TelegramUpdateListener {
 
     private void touchActivity(Long chatId, String chatIdStr, Long userId, String sender, String username) {
         groupService.touchLastActive(chatId);
-        redis.opsForValue().set(
-                contextBuffer.lastMessageKey(chatIdStr),
-                String.valueOf(Instant.now().getEpochSecond())
-        );
+        redis.opsForValue().set(contextBuffer.lastMessageKey(chatIdStr), String.valueOf(Instant.now().getEpochSecond()));
         if (userId != null) {
-            memberKnowledgeService.upsertMember(
-                    chatId, userId, sender, username, null, null, null, null, null);
+            memberKnowledgeService.upsertMember(chatId, userId, sender, username, null, null, null, null, null);
         }
         moodUpdateService.maybeUpdate(chatId, chatIdStr);
         knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
@@ -203,6 +208,6 @@ public class TelegramUpdateListener {
 
     private String resolveUsername(Message msg) {
         if (msg.getFrom() == null) return null;
-        return msg.getFrom().getUserName(); // null if user has no @username
+        return msg.getFrom().getUserName();
     }
 }

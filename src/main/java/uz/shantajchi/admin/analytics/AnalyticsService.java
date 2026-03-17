@@ -1,11 +1,12 @@
 package uz.shantajchi.admin.analytics;
 
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.bots.BotGroupAssignmentRepository;
+import uz.shantajchi.admin.bots.RegisteredBotRepository;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
@@ -24,6 +25,8 @@ public class AnalyticsService {
     private final MemberProfileRepository memberProfileRepository;
     private final OwnerDirectiveRepository ownerDirectiveRepository;
     private final BotMoodRepository botMoodRepository;
+    private final RegisteredBotRepository registeredBotRepository;
+    private final BotGroupAssignmentRepository botGroupAssignmentRepository;
 
     @Transactional(readOnly = true)
     public AdminDtos.AnalyticsSummaryDto getSummary(AdminUserDetails principal) {
@@ -37,47 +40,55 @@ public class AnalyticsService {
                 .filter(g -> visibleGroupIds.contains(g.getGroupId()))
                 .count();
 
-        // Count members across all visible groups
         int totalMembers = visibleGroupIds.stream()
                 .mapToInt(gid -> memberProfileRepository.findByIdGroupId(gid).size())
                 .sum();
 
-        // Count active (non-expired) directives across visible groups
         OffsetDateTime now = OffsetDateTime.now();
         int activeDirectives = visibleGroupIds.stream()
-                .mapToInt(gid -> ownerDirectiveRepository
-                        .findActiveByGroupId(gid, now).size())
+                .mapToInt(gid -> ownerDirectiveRepository.findActiveByGroupId(gid, now).size())
                 .sum();
 
-        // Mood distribution: "neutral" → 3, "amused" → 1, …
         Map<String, Long> moodDistribution = visibleGroupIds.stream()
                 .flatMap(gid -> botMoodRepository.findByGroupId(gid).stream())
-                .collect(Collectors.groupingBy(
-                        m -> m.getMood(),
-                        Collectors.counting()
-                ));
+                .collect(Collectors.groupingBy(m -> m.getMood(), Collectors.counting()));
+
+        int registeredBots;
+        int totalBotGroups;
+
+        if (principal.isSuperAdmin()) {
+            registeredBots = (int) registeredBotRepository.findAllByActiveTrue().stream().count();
+            totalBotGroups = (int) botGroupAssignmentRepository.count();
+        } else {
+            List<uz.shantajchi.admin.bots.RegisteredBot> ownerBots =
+                    registeredBotRepository.findByOwnerIdAndActiveTrue(principal.getOwnerId());
+            registeredBots = ownerBots.size();
+            totalBotGroups = ownerBots.stream()
+                    .mapToInt(b -> botGroupAssignmentRepository
+                            .findByRegisteredBotIdAndActiveTrue(b.getId()).size())
+                    .sum();
+        }
 
         return new AdminDtos.AnalyticsSummaryDto(
                 totalGroups,
                 activeGroups,
                 totalMembers,
                 activeDirectives,
+                registeredBots,
+                totalBotGroups,
                 moodDistribution
         );
     }
 
     private List<Long> resolveVisibleGroupIds(AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
-            return groupRepository.findAll()
-                    .stream()
+            return groupRepository.findAll().stream()
                     .map(g -> g.getGroupId())
                     .collect(Collectors.toList());
         }
-        return groupRepository.findAll()
-                .stream()
+        return groupRepository.findAll().stream()
                 .filter(g -> principal.getOwnerId().equals(g.getOwnerId()))
                 .map(g -> g.getGroupId())
                 .collect(Collectors.toList());
     }
 }
-

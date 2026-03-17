@@ -33,6 +33,8 @@ admin:
     username: ${SUPERADMIN_USERNAME:admin}
     password: ${SUPERADMIN_PASSWORD}
 
+app:
+  base-url: ${APP_BASE_URL}
 bot:
   system-prompt-file: /app/system-prompt.txt
   target-chat-ids: ${BOT_GROUP_IDS:id}

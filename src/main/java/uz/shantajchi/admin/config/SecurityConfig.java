@@ -1,6 +1,5 @@
 package uz.shantajchi.admin.config;
 
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -50,19 +49,20 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
 
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-
                 .sessionManagement(sm ->
                         sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-
                 .authorizeHttpRequests(auth -> auth
+                        // Telegram webhooks
                         .requestMatchers("/shantajchi-webhook").permitAll()
+                        // White-label bot webhooks
+                        .requestMatchers("/webhook/**").permitAll()
+                        // Login endpoint
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").authenticated()
                         .anyRequest().denyAll()
                 )
 
                 .authenticationProvider(authenticationProvider())
-
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
@@ -87,16 +87,6 @@ public class SecurityConfig {
         return config.getAuthenticationManager();
     }
 
-    /**
-     * CORS policy.
-     * <p>
-     * Allowed origins are read from the admin.cors.allowed-origins property so
-     * you can add your production domain without changing code.
-     * <p>
-     * Defaults:
-     * - http://localhost:5173  (Vite dev server)
-     * - http://localhost:3000  (CRA / fallback)
-     */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
@@ -104,7 +94,7 @@ public class SecurityConfig {
         config.setAllowedOriginPatterns(List.of(
                 "http://localhost:5173",
                 "http://localhost:3000",
-                "https://*.ahrorjon.uz"
+                "https://*.ahrorjon.uz"   // replace with your production domain
         ));
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
@@ -125,4 +115,3 @@ public class SecurityConfig {
         return source;
     }
 }
-
