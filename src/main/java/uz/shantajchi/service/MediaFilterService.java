@@ -40,10 +40,10 @@ public class MediaFilterService {
     private static final Duration CACHE_TTL    = Duration.ofSeconds(60);
     private static final String   KEY_PREFIX   = "bot:media_filter:";
 
-    // Keywords that disable each type — checked against directive text (lowercase)
+    // Keywords that disable each type ï¿½ checked against directive text (lowercase)
     private static final List<String> ST_DISABLE_KEYWORDS = List.of(
             "no sticker", "sticker yuborma", "sticker yuborme",
-            "disable sticker", "stickerñèç", "stickersiz"
+            "disable sticker", "stickerï¿½ï¿½ï¿½", "stickersiz"
     );
     private static final List<String> GIF_DISABLE_KEYWORDS = List.of(
             "no gif", "gif yuborma", "gif yuborme", "disable gif"
@@ -72,7 +72,7 @@ public class MediaFilterService {
         // 2. Read from DB
         Set<MediaType> disabled = computeFromDirectives(groupId);
 
-        // 3. Cache result (even empty set — prevents repeated DB hits)
+        // 3. Cache result (even empty set ï¿½ prevents repeated DB hits)
         redis.opsForValue().set(KEY_PREFIX + groupId, serialize(disabled), CACHE_TTL);
 
         return disabled;

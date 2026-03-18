@@ -50,7 +50,7 @@ public class GroupConfigService {
                                     boolean stickers, boolean gifs, boolean voice) {
         int updated = groupConfigRepository.updateMediaSettings(groupId, stickers, gifs, voice);
         if (updated == 0) {
-            log.warn("[GroupConfig] updateMediaSettings found no row for group={} — config missing?", groupId);
+            log.warn("[GroupConfig] updateMediaSettings found no row for group={} ï¿½ config missing?", groupId);
         } else {
             log.info("[GroupConfig] group={} media settings: ST={} GIF={} VOICE={}",
                     groupId, stickers, gifs, voice);
