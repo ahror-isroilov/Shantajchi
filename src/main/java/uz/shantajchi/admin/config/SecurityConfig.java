@@ -93,7 +93,11 @@ public class SecurityConfig {
 
         config.setAllowedOriginPatterns(List.of(
                 "http://localhost:3000",
-                "https://*.tglib.uz"
+                "https://tglib.uz",
+                "https://*.tglib.uz",
+                "https://web.telegram.org",
+                "https://*.telegram.org",
+                "https://t.me"
         ));
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
