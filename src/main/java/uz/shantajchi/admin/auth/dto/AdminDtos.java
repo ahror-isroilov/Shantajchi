@@ -26,18 +26,6 @@ public final class AdminDtos {
     ) {
     }
 
-    public record GroupSummaryDto(
-            Long groupId,
-            String title,
-            boolean active,
-            long memberCount,
-            String currentMood,
-            long energy,
-            long activeDirectives,
-            OffsetDateTime lastActiveAt
-    ) {
-    }
-
     public record GroupDetailDto(
             Long groupId,
             String title,

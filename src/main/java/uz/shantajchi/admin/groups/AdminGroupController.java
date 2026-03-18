@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.auth.dto.GroupSummaryDto;
 
 import java.util.List;
 
@@ -29,9 +30,9 @@ public class AdminGroupController {
     private final AdminGroupService groupService;
 
     @GetMapping
-    public ResponseEntity<Page<AdminDtos.GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal,
-                                                                      @RequestParam(value = "page") Integer page,
-                                                                      @RequestParam(value = "size", defaultValue = "10") Integer size) {
+    public ResponseEntity<Page<GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal,
+                                                            @RequestParam(value = "page") Integer page,
+                                                            @RequestParam(value = "size", defaultValue = "10") Integer size) {
         return ResponseEntity.ok(groupService.listGroups(principal, page, size));
     }
 
@@ -42,7 +43,7 @@ public class AdminGroupController {
     }
 
     @PatchMapping("/{groupId}/status")
-    public ResponseEntity<AdminDtos.GroupSummaryDto> setStatus(@PathVariable Long groupId,
+    public ResponseEntity<GroupSummaryDto> setStatus(@PathVariable Long groupId,
                                                                @Valid @RequestBody AdminDtos.UpdateGroupStatusRequest request,
                                                                @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.setStatus(groupId, request.active(), principal));

@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.auth.dto.GroupSummaryDto;
 import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;
@@ -39,7 +40,7 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
     void reactivate(@Param("groupId") Long groupId, @Param("title") String title);
 
     @Query("""
-                SELECT new uz.shantajchi.admin.auth.dto.AdminDtos.GroupSummaryDto(
+                SELECT new uz.shantajchi.admin.auth.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
@@ -52,10 +53,10 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
                 GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy, g.lastActiveAt
             """)
-    Page<AdminDtos.GroupSummaryDto> findAllGroupSummaries(@Param("now") OffsetDateTime now, Pageable pageable);
+    Page<GroupSummaryDto> findAllGroupSummaries(@Param("now") OffsetDateTime now, Pageable pageable);
 
     @Query("""
-                SELECT new uz.shantajchi.admin.auth.dto.AdminDtos.GroupSummaryDto(
+                SELECT new uz.shantajchi.admin.auth.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
@@ -69,7 +70,7 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 WHERE g.ownerId = :ownerId
                 GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy, g.lastActiveAt
             """)
-    Page<AdminDtos.GroupSummaryDto> findGroupSummariesByOwnerId(
+    Page<GroupSummaryDto> findGroupSummariesByOwnerId(
             @Param("ownerId") Long ownerId,
             @Param("now") OffsetDateTime now,
             Pageable pageable);

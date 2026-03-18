@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.auth.dto.GroupSummaryDto;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.MemberProfile;
 import uz.shantajchi.bot.repository.BotMoodRepository;
@@ -37,18 +38,18 @@ public class AdminGroupService {
     private final MemberProfileRepository memberProfileRepository;
 
     @Transactional(readOnly = true)
-    public Page<AdminDtos.GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
+    public Page<GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
         PageRequest pageable = PageRequest.of(page, size);
         OffsetDateTime now = OffsetDateTime.now();
 
-        Page<AdminDtos.GroupSummaryDto> dtoPage = principal.isSuperAdmin()
+        Page<GroupSummaryDto> dtoPage = principal.isSuperAdmin()
                 ? groupRepository.findAllGroupSummaries(now, pageable)
                 : groupRepository.findGroupSummariesByOwnerId(principal.getOwnerId(), now, pageable);
 
         return dtoPage.map(dto -> {
             if (dto.currentMood() == null) {
                 BotMood defaultMood = defaultMood(dto.groupId());
-                return new AdminDtos.GroupSummaryDto(
+                return new GroupSummaryDto(
                         dto.groupId(), dto.title(), dto.active(), dto.memberCount(),
                         defaultMood.getMood(), defaultMood.getEnergy(),
                         dto.activeDirectives(), dto.lastActiveAt()
@@ -85,7 +86,7 @@ public class AdminGroupService {
     }
 
     @Transactional
-    public AdminDtos.GroupSummaryDto setStatus(Long groupId, boolean active, AdminUserDetails principal) {
+    public GroupSummaryDto setStatus(Long groupId, boolean active, AdminUserDetails principal) {
         Group group = requireGroup(groupId);
         assertAccess(principal, group);
 
@@ -180,12 +181,7 @@ public class AdminGroupService {
         }
     }
 
-    private boolean canAccess(AdminUserDetails principal, Group group) {
-        if (principal.isSuperAdmin()) return true;
-        return principal.getOwnerId().equals(group.getOwnerId());
-    }
-
-    private AdminDtos.GroupSummaryDto toSummary(Group group) {
+    private GroupSummaryDto toSummary(Group group) {
         BotMood mood = botMoodRepository
                 .findByGroupId(group.getGroupId())
                 .orElseGet(() -> defaultMood(group.getGroupId()));
@@ -198,7 +194,7 @@ public class AdminGroupService {
                 .findByIdGroupId(group.getGroupId())
                 .size();
 
-        return new AdminDtos.GroupSummaryDto(
+        return new GroupSummaryDto(
                 group.getGroupId(),
                 group.getTitle(),
                 group.getActive(),
