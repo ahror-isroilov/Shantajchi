@@ -28,9 +28,9 @@ public class AdminBotService {
     private final BotGroupAssignmentRepository assignmentRepo;
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.RegisteredBotDto> listBots(AdminUserDetails principal) {
+    public List<AdminDtos.RegisteredBotDto> listBots(AdminUserDetails principal, Integer page, Integer size) {
         List<RegisteredBot> bots = principal.isSuperAdmin()
-                ? registry.listAllBots()
+                ? registry.listAllBots(page, size)
                 : registry.listBotsForOwner(principal.getOwnerId());
 
         return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());

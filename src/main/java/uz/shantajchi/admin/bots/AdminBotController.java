@@ -33,8 +33,10 @@ public class AdminBotController {
 
     @GetMapping
     public ResponseEntity<List<AdminDtos.RegisteredBotDto>> listBots(
-            @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(botService.listBots(principal));
+            @AuthenticationPrincipal AdminUserDetails principal,
+            @RequestParam(value = "page") Integer page,
+            @RequestParam(value = "size", defaultValue = "10") Integer size) {
+        return ResponseEntity.ok(botService.listBots(principal,page,size));
     }
 
     @GetMapping("/{botId}")

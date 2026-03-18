@@ -30,8 +30,10 @@ public class AdminUserController {
     private final AdminUserService adminUserService;
 
     @GetMapping
-    public ResponseEntity<List<AdminDtos.AdminUserDto>> listAll() {
-        return ResponseEntity.ok(adminUserService.listAll());
+    public ResponseEntity<List<AdminDtos.AdminUserDto>> listAll(
+            @RequestParam(value = "page") Integer page,
+            @RequestParam(value = "size", defaultValue = "10") Integer size) {
+        return ResponseEntity.ok(adminUserService.listAll(page,size));
     }
 
 

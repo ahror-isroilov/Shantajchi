@@ -1,5 +1,6 @@
 package uz.shantajchi.admin.bots;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,8 @@ import java.util.Optional;
 public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Long> {
 
     List<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId);
+
+    List<RegisteredBot> findAllByActiveTrue(Pageable pageable);
 
     List<RegisteredBot> findAllByActiveTrue();
 

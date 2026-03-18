@@ -3,6 +3,7 @@ package uz.shantajchi.admin.groups;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,8 +35,8 @@ public class AdminGroupService {
     private final MemberProfileRepository memberProfileRepository;
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.GroupSummaryDto> listGroups(AdminUserDetails principal) {
-        return groupRepository.findAll()
+    public List<AdminDtos.GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
+        return groupRepository.findAll(PageRequest.of(page, size))
                 .stream()
                 .filter(g -> canAccess(principal, g))
                 .map(g -> toSummary(g))

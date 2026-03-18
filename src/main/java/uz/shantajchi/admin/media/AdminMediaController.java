@@ -22,6 +22,7 @@ import uz.shantajchi.media.MediaType;
 @RestController
 @RequestMapping("/api/admin/media")
 @RequiredArgsConstructor
+@PreAuthorize("hasRole('SUPER_ADMIN')")
 public class AdminMediaController {
 
     private final AdminMediaService mediaService;
@@ -32,7 +33,7 @@ public class AdminMediaController {
             @RequestParam(required = false) MediaGroup group,
             @RequestParam(required = false) Boolean active,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "10") int size) {
         return ResponseEntity.ok(mediaService.list(type, group, active, page, size));
     }
 

@@ -6,6 +6,7 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
@@ -273,6 +274,11 @@ public class BotRegistryService {
     @Transactional(readOnly = true)
     public List<RegisteredBot> listAllBots() {
         return botRepo.findAllByActiveTrue();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RegisteredBot> listAllBots(Integer page,Integer size) {
+        return botRepo.findAllByActiveTrue(PageRequest.of(page,size));
     }
 
     @Transactional(readOnly = true)

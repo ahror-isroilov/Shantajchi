@@ -3,6 +3,7 @@ package uz.shantajchi.admin.user;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +25,8 @@ public class AdminUserService {
     private final PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.AdminUserDto> listAll() {
-        return adminUserRepository.findAllByOrderByCreatedAtDesc()
+    public List<AdminDtos.AdminUserDto> listAll(Integer page, Integer size) {
+        return adminUserRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size))
                 .stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());

@@ -28,43 +28,54 @@ public class AdminGroupController {
     private final AdminGroupService groupService;
 
     @GetMapping
-    public ResponseEntity<List<AdminDtos.GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(groupService.listGroups(principal));
+    public ResponseEntity<List<AdminDtos.GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal,
+                                                                      @RequestParam(value = "page") Integer page,
+                                                                      @RequestParam(value = "size", defaultValue = "10") Integer size) {
+        return ResponseEntity.ok(groupService.listGroups(principal, page, size));
     }
 
     @GetMapping("/{groupId}")
-    public ResponseEntity<AdminDtos.GroupDetailDto> getGroup(@PathVariable Long groupId, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<AdminDtos.GroupDetailDto> getGroup(@PathVariable Long groupId,
+                                                             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.getDetail(groupId, principal));
     }
 
     @PatchMapping("/{groupId}/status")
-    public ResponseEntity<AdminDtos.GroupSummaryDto> setStatus(@PathVariable Long groupId, @Valid @RequestBody AdminDtos.UpdateGroupStatusRequest request, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<AdminDtos.GroupSummaryDto> setStatus(@PathVariable Long groupId,
+                                                               @Valid @RequestBody AdminDtos.UpdateGroupStatusRequest request,
+                                                               @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.setStatus(groupId, request.active(), principal));
     }
 
 
     @GetMapping("/{groupId}/config")
-    public ResponseEntity<AdminDtos.GroupConfigDto> getConfig(@PathVariable Long groupId, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<AdminDtos.GroupConfigDto> getConfig(@PathVariable Long groupId,
+                                                              @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.getConfig(groupId, principal));
     }
 
     @PutMapping("/{groupId}/config")
-    public ResponseEntity<AdminDtos.GroupConfigDto> updateConfig(@PathVariable Long groupId, @Valid @RequestBody AdminDtos.UpdateGroupConfigRequest request, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<AdminDtos.GroupConfigDto> updateConfig(@PathVariable Long groupId,
+                                                                 @Valid @RequestBody AdminDtos.UpdateGroupConfigRequest request,
+                                                                 @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.updateConfig(groupId, request, principal));
     }
 
     @GetMapping("/{groupId}/mood")
-    public ResponseEntity<AdminDtos.BotMoodDto> getMood(@PathVariable Long groupId, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<AdminDtos.BotMoodDto> getMood(@PathVariable Long groupId,
+                                                        @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.getMood(groupId, principal));
     }
 
     @GetMapping("/{groupId}/directives")
-    public ResponseEntity<List<AdminDtos.DirectiveSummaryDto>> getDirectives(@PathVariable Long groupId, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<List<AdminDtos.DirectiveSummaryDto>> getDirectives(@PathVariable Long groupId,
+                                                                             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.getDirectives(groupId, principal));
     }
 
     @GetMapping("/{groupId}/members")
-    public ResponseEntity<List<AdminDtos.MemberProfileDto>> getMembers(@PathVariable Long groupId, @AuthenticationPrincipal AdminUserDetails principal) {
+    public ResponseEntity<List<AdminDtos.MemberProfileDto>> getMembers(@PathVariable Long groupId,
+                                                                       @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.getMembers(groupId, principal));
     }
 }
