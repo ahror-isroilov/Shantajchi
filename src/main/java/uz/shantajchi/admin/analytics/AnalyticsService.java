@@ -8,6 +8,7 @@ import uz.shantajchi.admin.auth.dto.AdminDtos;
 import uz.shantajchi.admin.bots.BotGroupAssignmentRepository;
 import uz.shantajchi.admin.bots.RegisteredBot;
 import uz.shantajchi.admin.bots.RegisteredBotRepository;
+import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
@@ -52,13 +53,13 @@ public class AnalyticsService {
 
         Map<String, Long> moodDistribution = visibleGroupIds.stream()
                 .flatMap(gid -> botMoodRepository.findByGroupId(gid).stream())
-                .collect(Collectors.groupingBy(m -> m.getMood(), Collectors.counting()));
+                .collect(Collectors.groupingBy(BotMood::getMood, Collectors.counting()));
 
         int registeredBots;
         int totalBotGroups;
 
         if (principal.isSuperAdmin()) {
-            registeredBots = (int) registeredBotRepository.findAllByActiveTrue().stream().count();
+            registeredBots = registeredBotRepository.findAllByActiveTrue().size();
             totalBotGroups = (int) botGroupAssignmentRepository.count();
         } else {
             List<RegisteredBot> ownerBots =
