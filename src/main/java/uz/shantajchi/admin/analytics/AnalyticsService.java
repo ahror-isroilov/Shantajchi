@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
 import uz.shantajchi.admin.bots.BotGroupAssignmentRepository;
+import uz.shantajchi.admin.bots.RegisteredBot;
 import uz.shantajchi.admin.bots.RegisteredBotRepository;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
@@ -60,7 +61,7 @@ public class AnalyticsService {
             registeredBots = (int) registeredBotRepository.findAllByActiveTrue().stream().count();
             totalBotGroups = (int) botGroupAssignmentRepository.count();
         } else {
-            List<uz.shantajchi.admin.bots.RegisteredBot> ownerBots =
+            List<RegisteredBot> ownerBots =
                     registeredBotRepository.findByOwnerIdAndActiveTrue(principal.getOwnerId());
             registeredBots = ownerBots.size();
             totalBotGroups = ownerBots.stream()
