@@ -56,6 +56,8 @@ public class SecurityConfig {
                         .requestMatchers("/shantajchi-webhook").permitAll()
                         // White-label bot webhooks
                         .requestMatchers("/webhook/**").permitAll()
+                        // CORS preflight — must be permitted before denyAll
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // Login endpoint
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").authenticated()
