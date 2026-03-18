@@ -170,8 +170,8 @@ public final class AdminDtos {
             String botUsername,
             String botName,
             boolean active,
-            int groupCount,
-            int unhealthyGroupCount,
+            Integer groupCount,
+            Integer unhealthyGroupCount,
             OffsetDateTime registeredAt
     ) {
     }

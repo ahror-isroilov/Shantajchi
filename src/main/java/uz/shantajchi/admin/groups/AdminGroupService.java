@@ -3,6 +3,7 @@ package uz.shantajchi.admin.groups;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -10,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.auth.dto.AdminDtos;
 import uz.shantajchi.bot.BotMood;
+import uz.shantajchi.bot.MemberProfile;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
@@ -142,21 +144,19 @@ public class AdminGroupService {
     }
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.MemberProfileDto> getMembers(Long groupId, AdminUserDetails principal,Integer page, Integer size) {
+    public Page<AdminDtos.MemberProfileDto> getMembers(Long groupId, AdminUserDetails principal, Integer page, Integer size) {
         assertAccess(principal, requireGroup(groupId));
-        return memberProfileRepository.findByIdGroupId(groupId,PageRequest.of(page,size))
-                .stream()
-                .map(p -> new AdminDtos.MemberProfileDto(
-                        p.getId().getUserId(),
-                        p.getName(),
-                        p.getTraits(),
-                        p.getBotAttitude(),
-                        p.getSpeechStyle(),
-                        p.getCatchphrases(),
-                        p.getJokePatterns(),
-                        p.getLastUpdated()
-                ))
-                .collect(Collectors.toList());
+        Page<MemberProfile> profiles = memberProfileRepository.findByIdGroupId(groupId, PageRequest.of(page, size));
+        return profiles.map(p -> new AdminDtos.MemberProfileDto(
+                p.getId().getUserId(),
+                p.getName(),
+                p.getTraits(),
+                p.getBotAttitude(),
+                p.getSpeechStyle(),
+                p.getCatchphrases(),
+                p.getJokePatterns(),
+                p.getLastUpdated() != null ? p.getLastUpdated() : null
+        ));
     }
 
     private void assertAccess(AdminUserDetails principal, Group group) {

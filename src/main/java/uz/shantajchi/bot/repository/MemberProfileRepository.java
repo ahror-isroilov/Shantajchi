@@ -1,5 +1,6 @@
 package uz.shantajchi.bot.repository;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -17,7 +18,7 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
     List<MemberProfile> findRandom25ByGroupId(@Param("groupId") Long groupId);
 
     List<MemberProfile> findByIdGroupId(Long groupId);
-    List<MemberProfile> findByIdGroupId(Long groupId, Pageable pageable);
+    Page<MemberProfile> findByIdGroupId(Long groupId, Pageable pageable);
 
     Optional<MemberProfile> findById(MemberProfileId id);
 

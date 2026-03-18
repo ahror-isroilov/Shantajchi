@@ -3,6 +3,7 @@ package uz.shantajchi.admin.user;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -30,7 +31,7 @@ public class AdminUserController {
     private final AdminUserService adminUserService;
 
     @GetMapping
-    public ResponseEntity<List<AdminDtos.AdminUserDto>> listAll(
+    public ResponseEntity<Page<AdminDtos.AdminUserDto>> listAll(
             @RequestParam(value = "page") Integer page,
             @RequestParam(value = "size", defaultValue = "10") Integer size) {
         return ResponseEntity.ok(adminUserService.listAll(page,size));

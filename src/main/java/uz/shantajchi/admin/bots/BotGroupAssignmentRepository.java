@@ -41,4 +41,11 @@ public interface BotGroupAssignmentRepository extends JpaRepository<BotGroupAssi
                   AND a.active = true
             """)
     int countActiveGroupsByOwnerId(@Param("ownerId") Long ownerId);
+
+    @Query("""
+                SELECT COUNT(a) FROM BotGroupAssignment a
+                WHERE a.registeredBot.ownerId = :ownerId
+                  AND a.active = true
+            """)
+    int countUnhealthyGroupsByOwnerId(@Param("ownerId") Long ownerId);
 }

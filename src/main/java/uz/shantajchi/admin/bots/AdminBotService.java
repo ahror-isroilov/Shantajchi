@@ -3,6 +3,7 @@ package uz.shantajchi.admin.bots;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,12 +29,12 @@ public class AdminBotService {
     private final BotGroupAssignmentRepository assignmentRepo;
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.RegisteredBotDto> listBots(AdminUserDetails principal, Integer page, Integer size) {
-        List<RegisteredBot> bots = principal.isSuperAdmin()
+    public Page<AdminDtos.RegisteredBotDto> listBots(AdminUserDetails principal, Integer page, Integer size) {
+        Page<RegisteredBot> bots = principal.isSuperAdmin()
                 ? registry.listAllBots(page, size)
-                : registry.listBotsForOwner(principal.getOwnerId());
+                : registry.listBotsForOwner(principal.getOwnerId(), page, size);
 
-        return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());
+        return bots.map(this::toSummaryDto);
     }
 
     @Transactional(readOnly = true)
@@ -116,7 +117,6 @@ public class AdminBotService {
                 .collect(Collectors.toList());
     }
 
-    // ── Fix instructions ──────────────────────────────────────────────────────
 
     private List<String> buildFixStepsA(BotGroupAssignment a) {
         if (a.isHealthy() || a.isPending()) return List.of();
@@ -145,7 +145,6 @@ public class AdminBotService {
         );
     }
 
-    // ── Mappers ───────────────────────────────────────────────────────────────
 
     private AdminDtos.RegisteredBotDto toSummaryDto(RegisteredBot bot) {
         List<BotGroupAssignment> groups = assignmentRepo.findByRegisteredBotIdAndActiveTrue(bot.getId());

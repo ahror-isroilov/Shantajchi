@@ -3,6 +3,7 @@ package uz.shantajchi.admin.bots;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,7 +33,7 @@ public class AdminBotController {
     private final AdminBotService botService;
 
     @GetMapping
-    public ResponseEntity<List<AdminDtos.RegisteredBotDto>> listBots(
+    public ResponseEntity<Page<AdminDtos.RegisteredBotDto>> listBots(
             @AuthenticationPrincipal AdminUserDetails principal,
             @RequestParam(value = "page") Integer page,
             @RequestParam(value = "size", defaultValue = "10") Integer size) {

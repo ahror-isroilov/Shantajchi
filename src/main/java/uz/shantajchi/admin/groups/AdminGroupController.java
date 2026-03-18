@@ -3,6 +3,7 @@ package uz.shantajchi.admin.groups;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -74,7 +75,7 @@ public class AdminGroupController {
     }
 
     @GetMapping("/{groupId}/members")
-    public ResponseEntity<List<AdminDtos.MemberProfileDto>> getMembers(@PathVariable Long groupId,
+    public ResponseEntity<Page<AdminDtos.MemberProfileDto>> getMembers(@PathVariable Long groupId,
                                                                        @AuthenticationPrincipal AdminUserDetails principal,
                                                                        @RequestParam(value = "page") Integer page,
                                                                        @RequestParam(value = "size") Integer size) {

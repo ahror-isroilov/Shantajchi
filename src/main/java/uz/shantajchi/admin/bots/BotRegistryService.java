@@ -6,6 +6,7 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -267,8 +268,8 @@ public class BotRegistryService {
     // ── Queries ───────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public List<RegisteredBot> listBotsForOwner(Long ownerId) {
-        return botRepo.findByOwnerIdAndActiveTrue(ownerId);
+    public Page<RegisteredBot> listBotsForOwner(Long ownerId,Integer page, Integer size) {
+        return botRepo.findByOwnerIdAndActiveTrue(ownerId, PageRequest.of(page,size));
     }
 
     @Transactional(readOnly = true)
@@ -277,7 +278,7 @@ public class BotRegistryService {
     }
 
     @Transactional(readOnly = true)
-    public List<RegisteredBot> listAllBots(Integer page,Integer size) {
+    public Page<RegisteredBot> listAllBots(Integer page, Integer size) {
         return botRepo.findAllByActiveTrue(PageRequest.of(page,size));
     }
 
