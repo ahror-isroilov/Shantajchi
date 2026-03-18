@@ -30,10 +30,10 @@ public final class AdminDtos {
             Long groupId,
             String title,
             boolean active,
-            int memberCount,
+            long memberCount,
             String currentMood,
-            int energy,
-            int activeDirectives,
+            long energy,
+            long activeDirectives,
             OffsetDateTime lastActiveAt
     ) {
     }

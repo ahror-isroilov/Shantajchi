@@ -37,12 +37,25 @@ public class AdminGroupService {
     private final MemberProfileRepository memberProfileRepository;
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
-        return groupRepository.findAll(PageRequest.of(page, size))
-                .stream()
-                .filter(g -> canAccess(principal, g))
-                .map(g -> toSummary(g))
-                .collect(Collectors.toList());
+    public Page<AdminDtos.GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
+        PageRequest pageable = PageRequest.of(page, size);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        Page<AdminDtos.GroupSummaryDto> dtoPage = principal.isSuperAdmin()
+                ? groupRepository.findAllGroupSummaries(now, pageable)
+                : groupRepository.findGroupSummariesByOwnerId(principal.getOwnerId(), now, pageable);
+
+        return dtoPage.map(dto -> {
+            if (dto.currentMood() == null) {
+                BotMood defaultMood = defaultMood(dto.groupId());
+                return new AdminDtos.GroupSummaryDto(
+                        dto.groupId(), dto.title(), dto.active(), dto.memberCount(),
+                        defaultMood.getMood(), defaultMood.getEnergy(),
+                        dto.activeDirectives(), dto.lastActiveAt()
+                );
+            }
+            return dto;
+        });
     }
 
     @Transactional(readOnly = true)

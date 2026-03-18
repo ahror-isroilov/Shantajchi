@@ -29,7 +29,7 @@ public class AdminGroupController {
     private final AdminGroupService groupService;
 
     @GetMapping
-    public ResponseEntity<List<AdminDtos.GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal,
+    public ResponseEntity<Page<AdminDtos.GroupSummaryDto>> listGroups(@AuthenticationPrincipal AdminUserDetails principal,
                                                                       @RequestParam(value = "page") Integer page,
                                                                       @RequestParam(value = "size", defaultValue = "10") Integer size) {
         return ResponseEntity.ok(groupService.listGroups(principal, page, size));
