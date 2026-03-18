@@ -20,6 +20,9 @@ spring:
       enabled: true
       locations: classpath:db/migration
       baseline-on-migrate: false
+    jackson:
+      serialization:
+        write-dates-as-timestamps: false
 
   data:
     redis:

@@ -50,6 +50,7 @@ dependencies {
     implementation("com.google.genai:google-genai:1.0.0")
     implementation("com.google.guava:guava:33.2.1-jre")
 
+    implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
 

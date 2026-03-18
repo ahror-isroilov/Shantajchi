@@ -47,7 +47,7 @@ public class BotRegistryService {
     private final OnboardingVerifierService     verifier;
 
     @Value("${app.base-url}")
-    private String baseUrl;      // e.g. https://yourdomain.com
+    private String baseUrl;
 
     /**
      * Lazy-loading cache: decrypted token → TelegramClient
