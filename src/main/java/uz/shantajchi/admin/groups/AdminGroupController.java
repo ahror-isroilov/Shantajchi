@@ -75,7 +75,9 @@ public class AdminGroupController {
 
     @GetMapping("/{groupId}/members")
     public ResponseEntity<List<AdminDtos.MemberProfileDto>> getMembers(@PathVariable Long groupId,
-                                                                       @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(groupService.getMembers(groupId, principal));
+                                                                       @AuthenticationPrincipal AdminUserDetails principal,
+                                                                       @RequestParam(value = "page") Integer page,
+                                                                       @RequestParam(value = "size") Integer size) {
+        return ResponseEntity.ok(groupService.getMembers(groupId, principal,page,size));
     }
 }

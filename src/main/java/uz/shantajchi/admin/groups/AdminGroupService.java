@@ -142,9 +142,9 @@ public class AdminGroupService {
     }
 
     @Transactional(readOnly = true)
-    public List<AdminDtos.MemberProfileDto> getMembers(Long groupId, AdminUserDetails principal) {
+    public List<AdminDtos.MemberProfileDto> getMembers(Long groupId, AdminUserDetails principal,Integer page, Integer size) {
         assertAccess(principal, requireGroup(groupId));
-        return memberProfileRepository.findByIdGroupId(groupId)
+        return memberProfileRepository.findByIdGroupId(groupId,PageRequest.of(page,size))
                 .stream()
                 .map(p -> new AdminDtos.MemberProfileDto(
                         p.getId().getUserId(),
