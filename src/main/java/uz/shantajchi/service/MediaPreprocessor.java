@@ -9,9 +9,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
-import org.telegram.telegrambots.meta.api.objects.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.Voice;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.photo.PhotoSize;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.BotContext;
 
@@ -101,7 +101,7 @@ public class MediaPreprocessor {
 
     @Async("botBackgroundExecutor")
     public void processImageAsync(Message msg, String senderName, Long groupId, BotContext ctx) {
-        List<PhotoSize> photos = msg.getPhoto();
+        List<org.telegram.telegrambots.meta.api.objects.photo.PhotoSize> photos = msg.getPhoto();
         if (photos == null || photos.isEmpty()) return;
 
         String chatId = msg.getChatId().toString();
@@ -109,7 +109,7 @@ public class MediaPreprocessor {
 
         PhotoSize best = photos.stream()
                 .max(Comparator.comparingInt(PhotoSize::getFileSize))
-                .orElse(photos.get(photos.size() - 1));
+                .orElse(photos.getLast());
 
         try {
             byte[] imageBytes = downloadFile(best.getFileId(), resolveClient(ctx));
