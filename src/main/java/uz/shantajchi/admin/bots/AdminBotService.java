@@ -69,10 +69,10 @@ public class AdminBotService {
     }
 
     @Transactional
-    public void deactivate(Long botId, AdminUserDetails principal) {
+    public void updateStatus(Long botId, AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
         Long ownerId = resolveOwnerId(botId, principal);
-        registry.deactivate(botId, ownerId);
+        registry.toggleStatus(botId, ownerId);
     }
     @Transactional
     public void delete(Long botId, AdminUserDetails principal) {

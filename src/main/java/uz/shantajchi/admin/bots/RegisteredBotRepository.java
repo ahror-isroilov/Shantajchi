@@ -34,4 +34,6 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
                                                             @Param("ownerId") Long ownerId);
 
     Page<RegisteredBot> findByOwnerId(Long ownerId, Pageable pageable);
+
+    Optional<RegisteredBot> findByIdAndOwnerId(Long id, Long ownerId);
 }

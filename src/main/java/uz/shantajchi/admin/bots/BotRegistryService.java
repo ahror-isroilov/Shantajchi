@@ -163,8 +163,9 @@ public class BotRegistryService {
      * Deactivates a bot: removes webhook, evicts from cache, marks inactive.
      */
     @Transactional
-    public void deactivate(Long botId, Long ownerId) {
-        RegisteredBot bot = requireOwnedBot(botId, ownerId);
+    public void toggleStatus(Long botId, Long ownerId) {
+        RegisteredBot bot = botRepo.findByIdAndOwnerId(botId, ownerId).orElseThrow(() -> new NoSuchElementException(
+                "Bot not found: " + botId));
 
         try {
             TelegramClient client = clientCache.get(botId);
@@ -174,19 +175,19 @@ public class BotRegistryService {
         }
 
         clientCache.invalidate(botId);
-        bot.setActive(false);
+        bot.setActive(!bot.isActive());
         botRepo.save(bot);
 
         log.info("[BotRegistry] Deactivated bot id={} @{}", botId, bot.getBotUsername());
     }
-
 
     /**
      * Deletes a bot: removes webhook, evicts from cache
      */
     @Transactional
     public void delete(Long botId, Long ownerId) {
-        RegisteredBot bot = requireOwnedBot(botId, ownerId);
+        RegisteredBot bot = botRepo.findById(botId).orElseThrow(() -> new NoSuchElementException(
+                "Bot not found: " + botId));
 
         try {
             TelegramClient client = clientCache.get(botId);
