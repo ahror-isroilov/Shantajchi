@@ -200,9 +200,6 @@ public class AdminBotService {
     private RegisteredBot requireAccessibleBot(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
-        if (!bot.isActive()) {
-            throw new NoSuchElementException("Bot not found: " + botId);
-        }
         if (!principal.isSuperAdmin() && !principal.getOwnerId().equals(bot.getOwnerId())) {
             throw new AccessDeniedException("You do not own this bot.");
         }

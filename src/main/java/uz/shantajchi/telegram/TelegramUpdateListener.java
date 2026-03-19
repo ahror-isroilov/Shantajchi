@@ -1,14 +1,20 @@
 package uz.shantajchi.telegram;
 
+import com.google.genai.Client;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessageDraft;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.bot.service.KnowledgeUpdateService;
@@ -19,6 +25,7 @@ import uz.shantajchi.group.GroupService;
 import uz.shantajchi.service.*;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 @Slf4j
@@ -37,11 +44,12 @@ public class TelegramUpdateListener {
     private final StringRedisTemplate redis;
     private final MediaPreprocessor mediaPreprocessor;
     private final TelegramClient mainTelegramClient;
+    private final Client geminiClient;
 
     @Value("${bot.telegram.username}")
     private String mainBotUsername;
 
-    public TelegramUpdateListener(GroupService groupService, OwnerIntentClassifier ownerIntentClassifier, DecisionEngine decisionEngine, BotResponseService botResponseService, ChatContextBuffer contextBuffer, MoodUpdateService moodUpdateService, KnowledgeUpdateService knowledgeUpdateService, MemberKnowledgeService memberKnowledgeService, ConversationStateService conversationStateService, StringRedisTemplate redis, MediaPreprocessor mediaPreprocessor, TelegramClient telegramClient, @Value("${bot.telegram.username}") String mainBotUsername) {
+    public TelegramUpdateListener(GroupService groupService, OwnerIntentClassifier ownerIntentClassifier, DecisionEngine decisionEngine, BotResponseService botResponseService, ChatContextBuffer contextBuffer, MoodUpdateService moodUpdateService, KnowledgeUpdateService knowledgeUpdateService, MemberKnowledgeService memberKnowledgeService, ConversationStateService conversationStateService, StringRedisTemplate redis, MediaPreprocessor mediaPreprocessor, TelegramClient telegramClient, Client geminiClient, @Value("${bot.telegram.username}") String mainBotUsername) {
         this.groupService = groupService;
         this.ownerIntentClassifier = ownerIntentClassifier;
         this.decisionEngine = decisionEngine;
@@ -54,10 +62,10 @@ public class TelegramUpdateListener {
         this.redis = redis;
         this.mediaPreprocessor = mediaPreprocessor;
         this.mainTelegramClient = telegramClient;
+        this.geminiClient = geminiClient;
         this.mainBotUsername = mainBotUsername;
     }
 
-    // Main bot entry point — builds a default BotContext and delegates
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername, null, null, mainTelegramClient);
         onUpdate(update, ctx);
@@ -73,9 +81,13 @@ public class TelegramUpdateListener {
         if (!update.hasMessage()) return;
         Message msg = update.getMessage();
         if (msg == null) return;
-
         Long chatId = msg.getChatId();
-        if (chatId > 0) return;
+        if (chatId > 0) {
+            if (msg.hasText() && msg.getText().startsWith("/start")) {
+                handleStart(chatId, msg, ctx);
+            }
+            return;
+        }
 
         if (!groupService.isActiveGroup(chatId)) {
             log.info("[Listener] Unregistered group {} — ignoring", chatId);
@@ -147,6 +159,90 @@ public class TelegramUpdateListener {
         }
 
         decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+    }
+
+    private static final String WELCOME_PROMPT = """
+            You are Shantajor — a witty, charismatic AI bot for Telegram groups.
+            Someone just messaged you /start in a private chat.
+            Write a welcome message in Uzbek (mixed with a little Russian is fine, natural street style).
+            
+            Rules:
+            - 3-4 sentences maximum
+            - Introduce yourself briefly with personality — energetic, a bit cocky, fun
+            - Hint that you come alive in group chats, not private ones
+            - End with something that makes them want to tap the button below to add you to a group
+            - No greetings like "Salom!" at the start — dive straight in
+            - No hashtags, no emojis in text (the button already has one)
+            - Each run should feel slightly different — don't repeat the same phrasing
+            
+            Output only the message text. Nothing else.
+            """;
+
+    private static final int WELCOME_DRAFT_ID = 1;
+
+    private void handleStart(Long chatId, Message msg, BotContext ctx) {
+        String botUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+        TelegramClient client = ctx != null && ctx.client() != null
+                ? ctx.client() : mainTelegramClient;
+
+        InlineKeyboardButton addButton = InlineKeyboardButton.builder()
+                .text("➕ Guruhga qo'shish")
+                .url("https://t.me/" + botUsername + "?startgroup=true")
+                .build();
+
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
+                .keyboard(List.of(new InlineKeyboardRow(addButton)))
+                .build();
+
+        Thread.ofVirtual().start(() -> {
+            try {
+                StringBuilder accumulated = new StringBuilder();
+
+                try (var stream = geminiClient.models
+                        .generateContentStream("gemini-2.5-flash-lite", WELCOME_PROMPT, null)) {
+                    for (var chunk : stream) {
+                        String part = chunk.text();
+                        if (part == null || part.isEmpty()) continue;
+
+                        accumulated.append(part);
+                        client.execute(
+                                SendMessageDraft.builder()
+                                        .chatId(chatId)
+                                        .draftId(WELCOME_DRAFT_ID)
+                                        .text(accumulated.toString())
+                                        .build()
+                        );
+                    }
+                }
+
+                String finalText = accumulated.toString().strip();
+                if (finalText.isEmpty()) finalText = fallbackWelcome();
+
+                client.execute(SendMessage.builder()
+                        .chatId(chatId)
+                        .text(finalText)
+                        .replyMarkup(keyboard)
+                        .build());
+
+            } catch (Exception e) {
+                log.warn("[Listener] Streaming welcome failed for chatId={}: {}", chatId, e.getMessage());
+                try {
+                    client.execute(SendMessage.builder()
+                            .chatId(chatId)
+                            .text(fallbackWelcome())
+                            .replyMarkup(keyboard)
+                            .build());
+                } catch (Exception ex) {
+                    log.warn("[Listener] Fallback welcome also failed for chatId={}: {}", chatId, ex.getMessage());
+                }
+            }
+        });
+    }
+
+    private String fallbackWelcome() {
+        return """
+                Assalomu alaykum. Men guruhlarda ishlayman.
+                Pastdagi tugmani bosib meni guruhingiga qo'shing 👇""";
     }
 
     private boolean isAddressedToBot(Message msg, BotContext ctx) {

@@ -14,7 +14,7 @@ public interface BotGroupAssignmentRepository extends JpaRepository<BotGroupAssi
     List<BotGroupAssignment> findByRegisteredBotIdAndActiveTrue(Long registeredBotId);
     List<BotGroupAssignment> findByRegisteredBotId(Long registeredBotId);
 
-    Optional<BotGroupAssignment> findByRegisteredBotIdAndGroupIdAndActiveTrue(
+    Optional<BotGroupAssignment> findByRegisteredBotIdAndGroupId(
             Long registeredBotId, Long groupId);
 
     boolean existsByRegisteredBotIdAndGroupIdAndActiveTrue(Long registeredBotId, Long groupId);

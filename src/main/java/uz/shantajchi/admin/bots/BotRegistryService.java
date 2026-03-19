@@ -228,7 +228,7 @@ public class BotRegistryService {
     public void removeGroup(Long botId, Long ownerId, Long groupId) {
         requireOwnedBot(botId, ownerId);
         BotGroupAssignment assignment = assignmentRepo
-                .findByRegisteredBotIdAndGroupIdAndActiveTrue(botId, groupId)
+                .findByRegisteredBotIdAndGroupId(botId, groupId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Group " + groupId + " is not assigned to this bot."));
         assignment.setActive(false);
@@ -246,7 +246,7 @@ public class BotRegistryService {
     public BotGroupAssignment reverifyGroup(Long botId, Long ownerId, Long groupId) {
         requireOwnedBot(botId, ownerId);
         BotGroupAssignment assignment = assignmentRepo
-                .findByRegisteredBotIdAndGroupIdAndActiveTrue(botId, groupId)
+                .findByRegisteredBotIdAndGroupId(botId, groupId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Assignment not found for bot " + botId + " group " + groupId));
         RegisteredBot bot = assignment.getRegisteredBot();
