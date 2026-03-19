@@ -27,8 +27,8 @@ import java.util.Base64;
 public class TokenEncryptionService {
 
     private static final String ALGORITHM  = "AES/GCM/NoPadding";
-    private static final int    IV_LENGTH  = 12;   // 96-bit IV recommended for GCM
-    private static final int    TAG_BITS   = 128;  // 128-bit auth tag
+    private static final int    IV_LENGTH  = 12;
+    private static final int    TAG_BITS   = 128;
 
     private final SecretKey secretKey;
 

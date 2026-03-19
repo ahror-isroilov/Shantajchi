@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface BotGroupAssignmentRepository extends JpaRepository<BotGroupAssignment, Long> {
 
     List<BotGroupAssignment> findByRegisteredBotIdAndActiveTrue(Long registeredBotId);
+    List<BotGroupAssignment> findByRegisteredBotId(Long registeredBotId);
 
     Optional<BotGroupAssignment> findByRegisteredBotIdAndGroupIdAndActiveTrue(
             Long registeredBotId, Long groupId);

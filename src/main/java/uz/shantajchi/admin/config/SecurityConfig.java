@@ -52,13 +52,9 @@ public class SecurityConfig {
                 .sessionManagement(sm ->
                         sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Telegram webhooks
                         .requestMatchers("/shantajchi-webhook").permitAll()
-                        // White-label bot webhooks
                         .requestMatchers("/webhook/**").permitAll()
-                        // CORS preflight — must be permitted before denyAll
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        // Login endpoint
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers("/api/admin/**").authenticated()
                         .anyRequest().denyAll()

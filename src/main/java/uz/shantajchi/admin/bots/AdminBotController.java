@@ -71,6 +71,14 @@ public class AdminBotController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/del/{botId}")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long botId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        botService.delete(botId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{botId}/groups")
     public ResponseEntity<AdminDtos.BotGroupAssignmentDto> addGroup(
             @PathVariable Long botId,
