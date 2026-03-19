@@ -275,21 +275,19 @@ public class BotRegistryService {
                 .orElse(null);
     }
 
-    // ── Queries ───────────────────────────────────────────────────────────────
-
     @Transactional(readOnly = true)
     public Page<RegisteredBot> listBotsForOwner(Long ownerId, Integer page, Integer size) {
-        return botRepo.findByOwnerIdAndActiveTrue(ownerId, PageRequest.of(page, size));
+        return botRepo.findByOwnerId(ownerId, PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
     public List<RegisteredBot> listAllBots() {
-        return botRepo.findAllByActiveTrue();
+        return botRepo.findAll();
     }
 
     @Transactional(readOnly = true)
     public Page<RegisteredBot> listAllBots(Integer page, Integer size) {
-        return botRepo.findAllByActiveTrue(PageRequest.of(page, size));
+        return botRepo.findAll(PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
