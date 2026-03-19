@@ -164,15 +164,12 @@ public class TelegramUpdateListener {
     private static final String WELCOME_PROMPT = """
             You are Shantajor — a witty, charismatic AI bot for Telegram groups.
             Someone just messaged you /start in a private chat.
-            Write a welcome message in Uzbek (mixed with a little Russian is fine, natural street style).
+            Write a warm welcome message in Uzbek.
             
             Rules:
-            - 3-4 sentences maximum
-            - Introduce yourself briefly with personality — energetic, a bit cocky, fun
-            - Hint that you come alive in group chats, not private ones
-            - End with something that makes them want to tap the button below to add you to a group
+            - 2-3 sentences maximum
+            - Introduce yourself briefly
             - No greetings like "Salom!" at the start — dive straight in
-            - No hashtags, no emojis in text (the button already has one)
             - Each run should feel slightly different — don't repeat the same phrasing
             
             Output only the message text. Nothing else.
@@ -186,7 +183,7 @@ public class TelegramUpdateListener {
                 ? ctx.client() : mainTelegramClient;
 
         InlineKeyboardButton addButton = InlineKeyboardButton.builder()
-                .text("➕ Guruhga qo'shish")
+                .text("Guruhga qo'shish")
                 .url("https://t.me/" + botUsername + "?startgroup=true")
                 .build();
 
