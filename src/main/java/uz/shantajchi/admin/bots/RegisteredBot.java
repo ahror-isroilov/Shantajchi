@@ -8,11 +8,7 @@ import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "registered_bots")
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class RegisteredBot {
 
     @Id
@@ -34,8 +30,36 @@ public class RegisteredBot {
     @Column(name = "webhook_secret", nullable = false, unique = true, length = 64)
     private String webhookSecret;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "persona_template", nullable = false, length = 30)
+    @Builder.Default
+    private PersonaTemplate personaTemplate = PersonaTemplate.SHANTAJOR;
+
     @Column(name = "personality", columnDefinition = "TEXT")
     private String personality;
+
+    @Column(name = "group_id")
+    private Long groupId;
+
+    @Column(name = "group_title", length = 255)
+    private String groupTitle;
+
+    @Column(name = "group_active", nullable = false)
+    @Builder.Default
+    private boolean groupActive = false;
+
+    @Column(name = "group_last_active")
+    private OffsetDateTime groupLastActive;
+
+    @Column(name = "onboarding_status", nullable = false, length = 20)
+    @Builder.Default
+    private String onboardingStatus = "pending";
+
+    @Column(name = "onboarding_notes", columnDefinition = "TEXT")
+    private String onboardingNotes;
+
+    @Column(name = "last_verified_at")
+    private OffsetDateTime lastVerifiedAt;
 
     @Column(name = "active", nullable = false)
     @Builder.Default
@@ -44,4 +68,32 @@ public class RegisteredBot {
     @Column(name = "registered_at", nullable = false, updatable = false)
     @Builder.Default
     private OffsetDateTime registeredAt = OffsetDateTime.now();
+
+    public boolean isAssigned()        { return groupId != null; }
+    public boolean isHealthy()         { return "healthy".equals(onboardingStatus); }
+    public boolean isWarning()         { return "warning".equals(onboardingStatus); }
+    public boolean isBlocked()         { return "blocked".equals(onboardingStatus); }
+    public boolean isPending()         { return "pending".equals(onboardingStatus); }
+    public boolean isBusinessPersona() { return personaTemplate != PersonaTemplate.SHANTAJOR; }
+
+    public void assignGroup(Long groupId, String groupTitle) {
+        this.groupId = groupId;
+        this.groupTitle = groupTitle;
+        this.groupActive = true;
+        this.onboardingStatus = "pending";
+        this.onboardingNotes = null;
+    }
+
+    public void unassignGroup() {
+        this.groupId = null;
+        this.groupTitle = null;
+        this.groupActive = false;
+        this.onboardingStatus = "pending";
+        this.onboardingNotes = null;
+        this.lastVerifiedAt = null;
+    }
+
+    public void touchGroupActive() {
+        this.groupLastActive = OffsetDateTime.now();
+    }
 }

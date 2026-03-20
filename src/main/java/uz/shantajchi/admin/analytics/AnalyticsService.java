@@ -4,14 +4,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
-import uz.shantajchi.admin.bots.BotGroupAssignmentRepository;
+import uz.shantajchi.admin.auth.dto.AdminDtos.*;
 import uz.shantajchi.admin.bots.RegisteredBot;
 import uz.shantajchi.admin.bots.RegisteredBotRepository;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
+import uz.shantajchi.group.Group;
 import uz.shantajchi.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
@@ -28,10 +28,9 @@ public class AnalyticsService {
     private final OwnerDirectiveRepository ownerDirectiveRepository;
     private final BotMoodRepository botMoodRepository;
     private final RegisteredBotRepository registeredBotRepository;
-    private final BotGroupAssignmentRepository botGroupAssignmentRepository;
 
     @Transactional(readOnly = true)
-    public AdminDtos.AnalyticsSummaryDto getSummary(AdminUserDetails principal) {
+    public AnalyticsSummaryDto getSummary(AdminUserDetails principal) {
 
         List<Long> visibleGroupIds = resolveVisibleGroupIds(principal);
 
@@ -55,29 +54,20 @@ public class AnalyticsService {
                 .flatMap(gid -> botMoodRepository.findByGroupId(gid).stream())
                 .collect(Collectors.groupingBy(BotMood::getMood, Collectors.counting()));
 
-        int registeredBots;
-        int totalBotGroups;
+        List<RegisteredBot> bots = principal.isSuperAdmin()
+                ? registeredBotRepository.findAllByActiveTrue()
+                : registeredBotRepository.findByOwnerIdAndActiveTrue(principal.getOwnerId());
 
-        if (principal.isSuperAdmin()) {
-            registeredBots = registeredBotRepository.findAllByActiveTrue().size();
-            totalBotGroups = (int) botGroupAssignmentRepository.count();
-        } else {
-            List<RegisteredBot> ownerBots =
-                    registeredBotRepository.findByOwnerIdAndActiveTrue(principal.getOwnerId());
-            registeredBots = ownerBots.size();
-            totalBotGroups = ownerBots.stream()
-                    .mapToInt(b -> botGroupAssignmentRepository
-                            .findByRegisteredBotIdAndActiveTrue(b.getId()).size())
-                    .sum();
-        }
+        int registeredBots = bots.size();
+        int assignedBots = (int) bots.stream().filter(RegisteredBot::isAssigned).count();
 
-        return new AdminDtos.AnalyticsSummaryDto(
+        return new AnalyticsSummaryDto(
                 totalGroups,
                 activeGroups,
                 totalMembers,
                 activeDirectives,
                 registeredBots,
-                totalBotGroups,
+                assignedBots,
                 moodDistribution
         );
     }
@@ -85,12 +75,12 @@ public class AnalyticsService {
     private List<Long> resolveVisibleGroupIds(AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
             return groupRepository.findAll().stream()
-                    .map(g -> g.getGroupId())
+                    .map(Group::getGroupId)
                     .collect(Collectors.toList());
         }
         return groupRepository.findAll().stream()
                 .filter(g -> principal.getOwnerId().equals(g.getOwnerId()))
-                .map(g -> g.getGroupId())
+                .map(Group::getGroupId)
                 .collect(Collectors.toList());
     }
 }
