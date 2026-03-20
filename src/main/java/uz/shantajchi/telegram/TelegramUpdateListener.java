@@ -17,6 +17,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKe
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.admin.bots.BotRegistryService;
+import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.bot.service.KnowledgeUpdateService;
 import uz.shantajchi.bot.service.MemberKnowledgeService;
 import uz.shantajchi.bot.service.MoodUpdateService;
@@ -84,7 +85,7 @@ public class TelegramUpdateListener {
 
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
-                null, null, mainTelegramClient);
+                null, PersonaTemplate.SHANTAJOR, null, mainTelegramClient);
         onUpdate(update, ctx);
     }
 
