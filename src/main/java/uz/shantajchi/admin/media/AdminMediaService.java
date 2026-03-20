@@ -9,7 +9,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.dto.AdminDtos;
 import uz.shantajchi.media.*;
 
 import java.util.List;

@@ -6,8 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
-import uz.shantajchi.admin.auth.dto.GroupSummaryDto;
+import uz.shantajchi.admin.dto.GroupSummaryDto;
 import uz.shantajchi.group.Group;
 
 import java.time.OffsetDateTime;

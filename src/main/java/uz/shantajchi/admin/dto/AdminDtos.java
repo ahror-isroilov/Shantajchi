@@ -1,8 +1,8 @@
-package uz.shantajchi.admin.auth.dto;
-
+package uz.shantajchi.admin.dto;
 
 import jakarta.validation.constraints.*;
 import uz.shantajchi.admin.AdminRole;
+import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.media.MediaGroup;
 import uz.shantajchi.media.MediaType;
 
@@ -14,15 +14,26 @@ public final class AdminDtos {
 
     private AdminDtos() {
     }
-
     public record AnalyticsSummaryDto(
             int totalGroups,
             int activeGroups,
             int totalMembers,
             int activeDirectives,
             int registeredBots,
-            int totalBotGroups,
-            Map<String, Long> moodDistribution   // "neutral" → 5, "amused" → 2, …
+            int assignedBots,
+            Map<String, Long> moodDistribution
+    ) {
+    }
+
+    public record GroupSummaryDto(
+            Long groupId,
+            String title,
+            boolean active,
+            int memberCount,
+            String currentMood,
+            int energy,
+            int activeDirectives,
+            OffsetDateTime lastActiveAt
     ) {
     }
 
@@ -42,18 +53,19 @@ public final class AdminDtos {
     public record GroupConfigDto(
             String botName,
             String baseMood,
-            @Min(0) @Max(100)
-            int responseRate,
+            @Min(0) @Max(100) int responseRate,
             String customPrompt
     ) {
     }
 
     public record UpdateGroupConfigRequest(
             String baseMood,
-            @Min(0) @Max(100)
-            Integer responseRate,
+            @Min(0) @Max(100) Integer responseRate,
             String customPrompt
     ) {
+    }
+
+    public record UpdateGroupStatusRequest(@NotNull Boolean active) {
     }
 
     public record BotMoodDto(
@@ -105,10 +117,7 @@ public final class AdminDtos {
     ) {
     }
 
-    public record UpdateMediaRequest(
-            MediaGroup group,
-            String description
-    ) {
+    public record UpdateMediaRequest(MediaGroup group, String description) {
     }
 
     public record AdminUserDto(
@@ -122,101 +131,82 @@ public final class AdminDtos {
     }
 
     public record CreateAdminUserRequest(
-            @NotBlank @Size(min = 3, max = 100)
-            String username,
-            @NotBlank @Size(min = 8)
-            String password,
-            @NotNull
-            AdminRole role,
-            Long ownerId     // required when role == OWNER
+            @NotBlank @Size(min = 3, max = 100) String username,
+            @NotBlank @Size(min = 8) String password,
+            @NotNull AdminRole role,
+            Long ownerId
     ) {
     }
 
-    public record UpdateAdminUserRequest(
-            AdminRole role,
-            Long ownerId,
-            Boolean active
-    ) {
+    public record UpdateAdminUserRequest(AdminRole role, Long ownerId, Boolean active) {
     }
 
-    public record ChangePasswordRequest(
-            @NotBlank @Size(min = 8)
-            String newPassword
-    ) {
-    }
-
-    public record UpdateGroupStatusRequest(
-            @NotNull Boolean active
-    ) {
+    public record ChangePasswordRequest(@NotBlank @Size(min = 8) String newPassword) {
     }
 
     /**
-     * Summary row — used in the "My Bots" list.
+     * Summary row for the "My Bots" list.
      */
     public record RegisteredBotDto(
             Long id,
             String botUsername,
             String botName,
+            PersonaTemplate personaTemplate,
             boolean active,
-            Integer groupCount,
-            Integer unhealthyGroupCount,
+            // Group info — null fields mean bot not yet assigned to a group
+            Long groupId,
+            String groupTitle,
+            String onboardingStatus,  // pending | healthy | warning | blocked
             OffsetDateTime registeredAt
     ) {
     }
 
     /**
-     * Full detail for a single bot, including all group assignments.
+     * Full detail — includes fix steps when onboarding is unhealthy.
      */
     public record RegisteredBotDetailDto(
             Long id,
             String botUsername,
             String botName,
+            PersonaTemplate personaTemplate,
             String personality,
             boolean active,
-            List<BotGroupAssignmentDto> groups,
+            Long groupId,
+            String groupTitle,
+            boolean groupActive,
+            String onboardingStatus,
+            String onboardingNotes,
+            List<String> fixStepsA,
+            List<String> fixStepsB,
+            OffsetDateTime lastVerifiedAt,
             OffsetDateTime registeredAt
     ) {
     }
 
-    /**
-     * Register a new white-label bot.
-     * plainToken is used to call getMe + setWebhook, then encrypted at rest.
-     * It is NEVER stored raw and NEVER returned in any response.
-     */
     public record RegisterBotRequest(
             @NotBlank String plainToken,
-            Long owerId,
+            PersonaTemplate personaTemplate,
+            String personality
+    ) {
+    }
+
+    public record UpdateBotRequest(
+            PersonaTemplate personaTemplate,
             String personality
     ) {
     }
 
     /**
-     * Update personality only. Token cannot be changed after registration.
+     * Assign a group to the bot from the dashboard (alternative to auto-assignment).
      */
-    public record UpdateBotRequest(Boolean active, String personality) {
-    }
-
-
-    public record BotGroupAssignmentDto(
-            Long id,
-            Long groupId,
-            String groupTitle,
-            String onboardingStatus,
-            String onboardingNotes,
-            OffsetDateTime lastCheckedAt,
-            OffsetDateTime addedAt
-    ) {
-    }
-
-    public record AddGroupRequest(@NotNull Long groupId) {
+    public record AssignGroupRequest(@NotNull Long groupId) {
     }
 
     /**
-     * Result of a verify call — includes step-by-step fix instructions
-     * so the frontend can render them directly without hardcoding.
+     * Result of POST /bots/{botId}/verify — health check response with fix instructions.
      */
-    public record VerifyGroupResponse(
-            Long assignmentId,
+    public record VerifyBotResponse(
+            Long botId,
             Long groupId,
             String groupTitle,
             String status,
@@ -236,4 +226,3 @@ public final class AdminDtos {
     ) {
     }
 }
-

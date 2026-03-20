@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminRole;
 import uz.shantajchi.admin.AdminUser;
 import uz.shantajchi.admin.AdminUserRepository;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.dto.AdminDtos;
 
 import java.util.NoSuchElementException;
 

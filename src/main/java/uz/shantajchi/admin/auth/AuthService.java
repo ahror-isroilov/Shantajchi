@@ -8,8 +8,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.auth.dto.LoginRequest;
-import uz.shantajchi.admin.auth.dto.LoginResponse;
+import uz.shantajchi.admin.dto.LoginRequest;
+import uz.shantajchi.admin.dto.LoginResponse;
 
 @Slf4j
 @Service

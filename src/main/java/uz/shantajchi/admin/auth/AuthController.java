@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import uz.shantajchi.admin.auth.dto.LoginRequest;
-import uz.shantajchi.admin.auth.dto.LoginResponse;
+import uz.shantajchi.admin.dto.LoginRequest;
+import uz.shantajchi.admin.dto.LoginResponse;
 
 @RestController
 @RequestMapping("/api/admin/auth")

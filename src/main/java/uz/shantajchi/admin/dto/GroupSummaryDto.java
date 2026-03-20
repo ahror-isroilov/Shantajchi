@@ -1,4 +1,4 @@
-package uz.shantajchi.admin.auth.dto;
+package uz.shantajchi.admin.dto;
 
 import java.time.OffsetDateTime;
 

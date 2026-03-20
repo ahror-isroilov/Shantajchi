@@ -8,8 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
-import uz.shantajchi.admin.auth.dto.GroupSummaryDto;
+import uz.shantajchi.admin.dto.AdminDtos;
+import uz.shantajchi.admin.dto.GroupSummaryDto;
 
 import java.util.List;
 

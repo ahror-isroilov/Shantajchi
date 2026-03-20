@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
+import uz.shantajchi.admin.dto.AdminDtos;
 
 @RestController
 @RequestMapping("/api/admin/analytics")

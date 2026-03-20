@@ -8,9 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-import uz.shantajchi.admin.auth.dto.AdminDtos;
-
-import java.util.List;
+import uz.shantajchi.admin.dto.AdminDtos;
 
 /**
  * Admin user management — SUPER_ADMIN only.
