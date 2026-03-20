@@ -39,7 +39,7 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
     void reactivate(@Param("groupId") Long groupId, @Param("title") String title);
 
     @Query("""
-                SELECT new uz.shantajchi.admin.auth.dto.GroupSummaryDto(
+                SELECT new uz.shantajchi.admin.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
@@ -55,7 +55,7 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
     Page<GroupSummaryDto> findAllGroupSummaries(@Param("now") OffsetDateTime now, Pageable pageable);
 
     @Query("""
-                SELECT new uz.shantajchi.admin.auth.dto.GroupSummaryDto(
+                SELECT new uz.shantajchi.admin.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
