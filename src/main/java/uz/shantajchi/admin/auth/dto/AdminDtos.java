@@ -185,6 +185,7 @@ public final class AdminDtos {
      */
     public record RegisterBotRequest(
             @NotBlank String plainToken,
+            Long owerId,
             String personality
     ) {
     }
@@ -192,7 +193,7 @@ public final class AdminDtos {
     /**
      * Update personality only. Token cannot be changed after registration.
      */
-    public record UpdateBotRequest(String personality) {
+    public record UpdateBotRequest(Boolean active, String personality) {
     }
 
 

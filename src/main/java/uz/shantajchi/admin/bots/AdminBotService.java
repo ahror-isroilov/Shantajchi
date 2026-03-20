@@ -40,14 +40,14 @@ public class AdminBotService {
     @Transactional(readOnly = true)
     public AdminDtos.RegisteredBotDetailDto getDetail(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
-        List<BotGroupAssignment> groups = assignmentRepo.findByRegisteredBotIdAndActiveTrue(botId);
+        List<BotGroupAssignment> groups = assignmentRepo.findByRegisteredBotId(botId);
         return toDetailDto(bot, groups);
     }
 
     @Transactional
     public AdminDtos.RegisteredBotDto register(AdminDtos.RegisterBotRequest req, AdminUserDetails principal) {
         Long ownerId = principal.isSuperAdmin()
-                ? null   // super admin can register on behalf of no specific owner (platform-level)
+                ? req.owerId()
                 : principal.getOwnerId();
 
         RegisteredBot bot = registry.register(ownerId, req.plainToken(), req.personality());
@@ -60,15 +60,25 @@ public class AdminBotService {
         if (req.personality() != null) {
             bot.setPersonality(req.personality().isBlank() ? null : req.personality());
         }
-        botRepo.save(bot);
+        if (req.active() != null)
+            botRepo.save(bot);
+        {
+            bot.setActive(Boolean.TRUE.equals(req.active()));
+        }
         return toSummaryDto(bot);
     }
 
     @Transactional
-    public void deactivate(Long botId, AdminUserDetails principal) {
+    public void updateStatus(Long botId, AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
         Long ownerId = resolveOwnerId(botId, principal);
-        registry.deactivate(botId, ownerId);
+        registry.toggleStatus(botId, ownerId);
+    }
+    @Transactional
+    public void delete(Long botId, AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        registry.delete(botId, ownerId);
     }
 
     @Transactional
@@ -190,9 +200,6 @@ public class AdminBotService {
     private RegisteredBot requireAccessibleBot(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
-        if (!bot.isActive()) {
-            throw new NoSuchElementException("Bot not found: " + botId);
-        }
         if (!principal.isSuperAdmin() && !principal.getOwnerId().equals(bot.getOwnerId())) {
             throw new AccessDeniedException("You do not own this bot.");
         }

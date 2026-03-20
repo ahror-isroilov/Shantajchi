@@ -37,7 +37,7 @@ public class AdminBotController {
             @AuthenticationPrincipal AdminUserDetails principal,
             @RequestParam(value = "page") Integer page,
             @RequestParam(value = "size", defaultValue = "10") Integer size) {
-        return ResponseEntity.ok(botService.listBots(principal,page,size));
+        return ResponseEntity.ok(botService.listBots(principal, page, size));
     }
 
     @GetMapping("/{botId}")
@@ -63,11 +63,19 @@ public class AdminBotController {
         return ResponseEntity.ok(botService.update(botId, request, principal));
     }
 
-    @DeleteMapping("/{botId}")
-    public ResponseEntity<Void> deactivate(
+    @PutMapping("/{botId}/status")
+    public ResponseEntity<Void> updateStatus(
             @PathVariable Long botId,
             @AuthenticationPrincipal AdminUserDetails principal) {
-        botService.deactivate(botId, principal);
+        botService.updateStatus(botId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{botId}")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long botId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        botService.delete(botId, principal);
         return ResponseEntity.noContent().build();
     }
 

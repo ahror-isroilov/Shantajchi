@@ -26,6 +26,7 @@ public class Group {
     @Column(name = "title")
     private String title;
 
+//  encoding fix
     @Column(name = "language", nullable = false)
     private String language = "uz";
 

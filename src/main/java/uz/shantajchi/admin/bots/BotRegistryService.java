@@ -3,7 +3,6 @@ package uz.shantajchi.admin.bots;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -11,9 +10,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
-import org.telegram.telegrambots.meta.api.methods.updates.SetWebhook;
-import org.telegram.telegrambots.meta.api.methods.updates.GetWebhookInfo;
 import org.telegram.telegrambots.meta.api.methods.updates.DeleteWebhook;
+import org.telegram.telegrambots.meta.api.methods.updates.GetWebhookInfo;
+import org.telegram.telegrambots.meta.api.methods.updates.SetWebhook;
 import org.telegram.telegrambots.meta.api.objects.WebhookInfo;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.OnboardingVerifierService.BotIdentity;
@@ -28,14 +27,14 @@ import java.util.Optional;
 
 /**
  * Central service for white-label bot lifecycle management.
- *
+ * <p>
  * Responsibilities:
  * - Register / deactivate bots
  * - Manage group assignments
  * - Maintain a Caffeine loading cache of TelegramClient instances
- *   (lazy creation on first use, survives restarts transparently —
- *    the DB is always the source of truth; a cold cache just means
- *    the first request recreates the client automatically)
+ * (lazy creation on first use, survives restarts transparently —
+ * the DB is always the source of truth; a cold cache just means
+ * the first request recreates the client automatically)
  * - Run onboarding verification and persist health status
  * - Register / deregister webhooks with Telegram
  */
@@ -43,10 +42,10 @@ import java.util.Optional;
 @Service
 public class BotRegistryService {
 
-    private final RegisteredBotRepository       botRepo;
-    private final BotGroupAssignmentRepository  assignmentRepo;
-    private final TokenEncryptionService        encryption;
-    private final OnboardingVerifierService     verifier;
+    private final RegisteredBotRepository botRepo;
+    private final BotGroupAssignmentRepository assignmentRepo;
+    private final TokenEncryptionService encryption;
+    private final OnboardingVerifierService verifier;
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -62,10 +61,10 @@ public class BotRegistryService {
                               BotGroupAssignmentRepository assignmentRepo,
                               TokenEncryptionService encryption,
                               OnboardingVerifierService verifier) {
-        this.botRepo       = botRepo;
+        this.botRepo = botRepo;
         this.assignmentRepo = assignmentRepo;
-        this.encryption    = encryption;
-        this.verifier      = verifier;
+        this.encryption = encryption;
+        this.verifier = verifier;
     }
 
     @PostConstruct
@@ -76,7 +75,6 @@ public class BotRegistryService {
         log.info("[BotRegistry] Caffeine client cache initialised (max 500 bots)");
     }
 
-    // ── Client resolution (used by webhook router) ────────────────────────────
 
     /**
      * Returns the TelegramClient for a given registered bot ID.
@@ -107,11 +105,9 @@ public class BotRegistryService {
                 ));
     }
 
-    // ── Registration ──────────────────────────────────────────────────────────
-
     /**
      * Registers a new white-label bot.
-     *
+     * <p>
      * Steps:
      * 1. Decrypt token, create a temporary TelegramClient
      * 2. Validate token via getMe
@@ -122,7 +118,6 @@ public class BotRegistryService {
      */
     @Transactional
     public RegisteredBot register(Long ownerId, String plainToken, String customPersonality) {
-        // 1. Validate token
         TelegramClient tempClient = new OkHttpTelegramClient(plainToken);
         BotIdentity identity = verifier.validateToken(tempClient);
         if (identity == null) {
@@ -130,7 +125,6 @@ public class BotRegistryService {
                     "Invalid bot token. Check the token from BotFather and try again.");
         }
 
-        // 2. Check for duplicate
         String encToken = encryption.encrypt(plainToken);
         if (botRepo.existsByBotTokenEnc(encToken)) {
             throw new IllegalStateException("This bot token is already registered.");
@@ -140,7 +134,6 @@ public class BotRegistryService {
                     "@" + identity.username() + " is already registered on this platform.");
         }
 
-        // 3. Check webhook isn't already pointed elsewhere
         validateWebhookOwnership(tempClient, identity.username());
 
         // 4. Persist
@@ -156,10 +149,8 @@ public class BotRegistryService {
                 .build();
         bot = botRepo.save(bot);
 
-        // 5. Register webhook with Telegram
         registerWebhook(tempClient, secret, identity.username());
 
-        // 6. Warm the cache
         final Long botId = bot.getId();
         clientCache.put(botId, tempClient);
 
@@ -172,8 +163,9 @@ public class BotRegistryService {
      * Deactivates a bot: removes webhook, evicts from cache, marks inactive.
      */
     @Transactional
-    public void deactivate(Long botId, Long ownerId) {
-        RegisteredBot bot = requireOwnedBot(botId, ownerId);
+    public void toggleStatus(Long botId, Long ownerId) {
+        RegisteredBot bot = botRepo.findByIdAndOwnerId(botId, ownerId).orElseThrow(() -> new NoSuchElementException(
+                "Bot not found: " + botId));
 
         try {
             TelegramClient client = clientCache.get(botId);
@@ -183,13 +175,32 @@ public class BotRegistryService {
         }
 
         clientCache.invalidate(botId);
-        bot.setActive(false);
+        bot.setActive(!bot.isActive());
         botRepo.save(bot);
 
         log.info("[BotRegistry] Deactivated bot id={} @{}", botId, bot.getBotUsername());
     }
 
-    // ── Group assignment management ───────────────────────────────────────────
+    /**
+     * Deletes a bot: removes webhook, evicts from cache
+     */
+    @Transactional
+    public void delete(Long botId, Long ownerId) {
+        RegisteredBot bot = botRepo.findById(botId).orElseThrow(() -> new NoSuchElementException(
+                "Bot not found: " + botId));
+
+        try {
+            TelegramClient client = clientCache.get(botId);
+            client.execute(DeleteWebhook.builder().dropPendingUpdates(false).build());
+        } catch (Exception e) {
+            log.warn("[BotRegistry] Failed to remove webhook for bot {}: {}", botId, e.getMessage());
+        }
+
+        clientCache.invalidate(botId);
+        botRepo.delete(bot);
+
+        log.info("[BotRegistry] Deleted bot id={} @{}", botId, bot.getBotUsername());
+    }
 
     @Transactional
     public BotGroupAssignment addGroup(Long botId, Long ownerId, Long groupId) {
@@ -218,7 +229,7 @@ public class BotRegistryService {
     public void removeGroup(Long botId, Long ownerId, Long groupId) {
         requireOwnedBot(botId, ownerId);
         BotGroupAssignment assignment = assignmentRepo
-                .findByRegisteredBotIdAndGroupIdAndActiveTrue(botId, groupId)
+                .findByRegisteredBotIdAndGroupId(botId, groupId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Group " + groupId + " is not assigned to this bot."));
         assignment.setActive(false);
@@ -236,7 +247,7 @@ public class BotRegistryService {
     public BotGroupAssignment reverifyGroup(Long botId, Long ownerId, Long groupId) {
         requireOwnedBot(botId, ownerId);
         BotGroupAssignment assignment = assignmentRepo
-                .findByRegisteredBotIdAndGroupIdAndActiveTrue(botId, groupId)
+                .findByRegisteredBotIdAndGroupId(botId, groupId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Assignment not found for bot " + botId + " group " + groupId));
         RegisteredBot bot = assignment.getRegisteredBot();
@@ -265,21 +276,19 @@ public class BotRegistryService {
                 .orElse(null);
     }
 
-    // ── Queries ───────────────────────────────────────────────────────────────
-
     @Transactional(readOnly = true)
-    public Page<RegisteredBot> listBotsForOwner(Long ownerId,Integer page, Integer size) {
-        return botRepo.findByOwnerIdAndActiveTrue(ownerId, PageRequest.of(page,size));
+    public Page<RegisteredBot> listBotsForOwner(Long ownerId, Integer page, Integer size) {
+        return botRepo.findByOwnerId(ownerId, PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
     public List<RegisteredBot> listAllBots() {
-        return botRepo.findAllByActiveTrue();
+        return botRepo.findAll();
     }
 
     @Transactional(readOnly = true)
     public Page<RegisteredBot> listAllBots(Integer page, Integer size) {
-        return botRepo.findAllByActiveTrue(PageRequest.of(page,size));
+        return botRepo.findAll(PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
@@ -296,7 +305,9 @@ public class BotRegistryService {
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
-    /** Caffeine loader: creates a TelegramClient from the encrypted token in DB. */
+    /**
+     * Caffeine loader: creates a TelegramClient from the encrypted token in DB.
+     */
     private TelegramClient loadClient(Long botId) {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("RegisteredBot not found: " + botId));
