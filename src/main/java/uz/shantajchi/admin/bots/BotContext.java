@@ -17,19 +17,22 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
  * @param client             The live TelegramClient instance for this bot
  */
 public record BotContext(
-        Long           registeredBotId,
-        String         botUsername,
-        String         botName,
-        Long           lockedGroupId,
-        String         personalityOverride,
-        TelegramClient client
+        Long            registeredBotId,
+        String          botUsername,
+        String          botName,
+        Long            lockedGroupId,
+        PersonaTemplate personaTemplate,
+        String          personalityOverride,
+        TelegramClient  client
 ) {
-    /** True for white-label bots, false for the main Shantajor bot. */
     public boolean isWhiteLabel() {
         return registeredBotId != null;
     }
 
-    /** Effective bot name — used in context assembly layer 0. */
+    public boolean isBusinessPersona() {
+        return personaTemplate != null && personaTemplate != PersonaTemplate.SHANTAJOR;
+    }
+
     public String effectiveName() {
         return botName != null ? botName : botUsername;
     }

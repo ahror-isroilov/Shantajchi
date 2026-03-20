@@ -50,7 +50,7 @@ public class BotResponseService {
         log.info("[BotResponse] Direct reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId, client);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, text);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx);
         if (reply == null || reply.isBlank()) return;
 
         sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
@@ -79,7 +79,7 @@ public class BotResponseService {
         log.info("[BotResponse] Media+caption reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId, client);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage);
+        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage, ctx);
         if (reply == null || reply.isBlank()) return;
 
         sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
@@ -117,8 +117,8 @@ public class BotResponseService {
 
         sendChatAction(chatId, client);
         String reply = shouldMimic(state)
-                ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant())
-                : geminiService.generateProactive(groupId, chatId, reason, state);
+                ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant(), ctx)
+                : geminiService.generateProactive(groupId, chatId, reason, state, ctx);
 
         if (reply == null || reply.isBlank()) {
             if (decision.hasMedia()) sendMedia(chatId, decision, client);

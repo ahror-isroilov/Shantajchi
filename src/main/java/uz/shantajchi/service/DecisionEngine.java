@@ -104,7 +104,7 @@ public class DecisionEngine {
         increment(chatId, "msg_count");
         if (get(chatId, "msg_target") == null) set(chatId, "msg_target", randomMsgTarget());
 
-        BotAction action = decide(groupId, chatId);
+        BotAction action = decide(groupId, chatId, ctx);
         log.debug("[DecisionEngine] group={} action={}", groupId, action);
 
         if (action == BotAction.IGNORE) return;
@@ -145,14 +145,18 @@ public class DecisionEngine {
 
     // ── Decision logic ────────────────────────────────────────────────────────
 
-    private BotAction decide(Long groupId, String chatId) {
-        int energy = botMoodService.getMood(groupId).getEnergy();
+    private BotAction decide(Long groupId, String chatId, BotContext ctx) {
+        boolean isBusiness = ctx != null && ctx.isBusinessPersona();
 
-        if (energy < LOW_ENERGY_THRESHOLD) {
-            return ThreadLocalRandom.current().nextDouble() < 0.05
-                    ? BotAction.REACT_ONLY : BotAction.IGNORE;
+        if (!isBusiness) {
+            int energy = botMoodService.getMood(groupId).getEnergy();
+            if (energy < LOW_ENERGY_THRESHOLD) {
+                return ThreadLocalRandom.current().nextDouble() < 0.05
+                        ? BotAction.REACT_ONLY : BotAction.IGNORE;
+            }
         }
 
+        int energy = isBusiness ? 100 : botMoodService.getMood(groupId).getEnergy();
         double energyMod = energy / 100.0;
         double roll = ThreadLocalRandom.current().nextDouble();
 

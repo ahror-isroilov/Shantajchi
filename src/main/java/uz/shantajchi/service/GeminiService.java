@@ -9,6 +9,7 @@ import com.google.genai.types.Part;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.bot.service.ContextAssemblyService;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
@@ -34,9 +35,9 @@ public class GeminiService {
         log.info("[Gemini] Client initialised with model={}", modelId);
     }
 
-    // Direct reply — someone @mentioned or replied to the bot
     public String generateReply(Long groupId, String chatId,
-                                String senderName, Long senderId, String userMessage) {
+                                String senderName, Long senderId,
+                                String userMessage, BotContext ctx) {
         log.info("[Gemini] Reply. group={} sender={} user_id={}", groupId, senderName, senderId);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
@@ -45,15 +46,15 @@ public class GeminiService {
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
-                buildConfig(contextAssembly.assembleForReply(groupId, chatId, senderName, senderId))
+                buildConfig(contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, ctx))
         );
         return extractText(response);
     }
 
-    // Proactive — DecisionEngine-triggered, no mimic
     public String generateProactive(Long groupId, String chatId,
                                     TriggerReason reason,
-                                    ConversationState state) {
+                                    ConversationState state,
+                                    BotContext ctx) {
         log.info("[Gemini] Proactive. group={} reason={}", groupId, reason);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
@@ -62,22 +63,20 @@ public class GeminiService {
 
         GenerateContentResponse response = geminiClient.models.generateContent(
                 modelId, contents,
-                buildConfig(contextAssembly.assembleForProactive(groupId, chatId, reason, state))
+                buildConfig(contextAssembly.assembleForProactive(groupId, chatId, reason, state, ctx))
         );
         return extractText(response);
     }
 
-    // Mimic — same as proactive but with style overlay targeting hot_participant
     public String generateMimic(Long groupId, String chatId,
                                 TriggerReason reason,
                                 ConversationState state,
-                                String mimicTarget) {
+                                String mimicTarget,
+                                BotContext ctx) {
         log.info("[Gemini] Mimic. group={} target={}", groupId, mimicTarget);
 
-        // Build a proactive-style context + mimic overlay via dedicated assembly method
-        String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget);
+        String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget, ctx);
 
-        // Also inject the task instruction manually so the bot knows what to say
         String taskHint = reason != null
                 ? "\n\n[TASK — what to do right now]\n"
                 + resolveShortTask(reason, state)
@@ -95,8 +94,6 @@ public class GeminiService {
         );
         return extractText(response);
     }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private GenerateContentConfig buildConfig(String systemPrompt) {
         return GenerateContentConfig.builder()
