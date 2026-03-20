@@ -6,7 +6,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.dto.AdminDtos;
 import uz.shantajchi.admin.dto.AdminDtos.*;
 
 import java.util.List;
@@ -18,7 +17,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminBotService {
 
-    private final BotRegistryService      registry;
+    private final BotRegistryService registry;
     private final RegisteredBotRepository botRepo;
 
     // ── List
@@ -38,32 +37,20 @@ public class AdminBotService {
         return toDetailDto(requireAccessibleBot(botId, principal));
     }
 
-    // ── Register
-
     @Transactional
     public RegisteredBotDto register(RegisterBotRequest req, AdminUserDetails principal) {
         Long ownerId = principal.isSuperAdmin() ? null : principal.getOwnerId();
-        RegisteredBot bot = registry.register(
-                ownerId, req.plainToken(), req.personaTemplate(), req.personality());
+        RegisteredBot bot = registry.register(ownerId, req.plainToken(), req.personaTemplate());
         return toSummaryDto(bot);
     }
-
-    // ── Update
 
     @Transactional
     public RegisteredBotDto update(Long botId, UpdateBotRequest req, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
-        if (req.personaTemplate() != null) {
-            bot.setPersonaTemplate(req.personaTemplate());
-        }
-        if (req.personality() != null) {
-            bot.setPersonality(req.personality().isBlank() ? null : req.personality());
-        }
+        bot.setPersonaTemplate(req.personaTemplate());
         botRepo.save(bot);
         return toSummaryDto(bot);
     }
-
-    // ── Deactivate
 
     @Transactional
     public void deactivate(Long botId, AdminUserDetails principal) {
@@ -71,26 +58,20 @@ public class AdminBotService {
         registry.deactivate(botId, resolveOwnerId(botId, principal));
     }
 
-    // ── Group assignment
-
-    @Transactional
-    public RegisteredBotDetailDto assignGroup(Long botId, AssignGroupRequest req,
-                                              AdminUserDetails principal) {
-        requireAccessibleBot(botId, principal);
-        Long ownerId = resolveOwnerId(botId, principal);
-        RegisteredBot bot = registry.assignGroup(botId, ownerId, req.groupId(), null);
-        return toDetailDto(bot);
+    public SetupInstructionsResponse getSetupInstructions(Long botId, AdminUserDetails principal) {
+        RegisteredBot bot = requireAccessibleBot(botId, principal);
+        return new SetupInstructionsResponse(
+                bot.getBotUsername(),
+                bot.getBotName(),
+                List.of(
+                        "Open Telegram and go to your group",
+                        "Tap the group name → Edit → Administrators",
+                        "Tap 'Add Administrator' and search for @" + bot.getBotUsername(),
+                        "Enable at minimum: 'Read Messages' and 'Send Messages'",
+                        "Tap Save — the bot will activate automatically"
+                )
+        );
     }
-
-    @Transactional
-    public RegisteredBotDetailDto unassignGroup(Long botId, AdminUserDetails principal) {
-        requireAccessibleBot(botId, principal);
-        Long ownerId = resolveOwnerId(botId, principal);
-        RegisteredBot bot = registry.unassignGroup(botId, ownerId);
-        return toDetailDto(bot);
-    }
-
-    // ── Verification
 
     @Transactional
     public VerifyBotResponse verify(Long botId, AdminUserDetails principal) {
@@ -160,7 +141,6 @@ public class AdminBotService {
                 bot.getBotUsername(),
                 bot.getBotName(),
                 bot.getPersonaTemplate(),
-                bot.getPersonality(),
                 bot.isActive(),
                 bot.getGroupId(),
                 bot.getGroupTitle(),

@@ -144,32 +144,24 @@ public final class AdminDtos {
     public record ChangePasswordRequest(@NotBlank @Size(min = 8) String newPassword) {
     }
 
-    /**
-     * Summary row for the "My Bots" list.
-     */
     public record RegisteredBotDto(
             Long id,
             String botUsername,
             String botName,
             PersonaTemplate personaTemplate,
             boolean active,
-            // Group info — null fields mean bot not yet assigned to a group
             Long groupId,
             String groupTitle,
-            String onboardingStatus,  // pending | healthy | warning | blocked
+            String onboardingStatus,
             OffsetDateTime registeredAt
     ) {
     }
 
-    /**
-     * Full detail — includes fix steps when onboarding is unhealthy.
-     */
     public record RegisteredBotDetailDto(
             Long id,
             String botUsername,
             String botName,
             PersonaTemplate personaTemplate,
-            String personality,
             boolean active,
             Long groupId,
             String groupTitle,
@@ -185,26 +177,22 @@ public final class AdminDtos {
 
     public record RegisterBotRequest(
             @NotBlank String plainToken,
-            PersonaTemplate personaTemplate,
-            String personality
+            @NotNull PersonaTemplate personaTemplate
     ) {
     }
 
     public record UpdateBotRequest(
-            PersonaTemplate personaTemplate,
-            String personality
+            @NotNull PersonaTemplate personaTemplate
     ) {
     }
 
-    /**
-     * Assign a group to the bot from the dashboard (alternative to auto-assignment).
-     */
-    public record AssignGroupRequest(@NotNull Long groupId) {
+    public record SetupInstructionsResponse(
+            String botUsername,
+            String botName,
+            List<String> steps
+    ) {
     }
 
-    /**
-     * Result of POST /bots/{botId}/verify — health check response with fix instructions.
-     */
     public record VerifyBotResponse(
             Long botId,
             Long groupId,

@@ -36,7 +36,9 @@ public class BotRegistryService {
 
     private LoadingCache<Long, TelegramClient> clientCache;
 
-    public BotRegistryService(RegisteredBotRepository botRepo, TokenEncryptionService encryption, OnboardingVerifierService verifier) {
+    public BotRegistryService(RegisteredBotRepository botRepo,
+                              TokenEncryptionService encryption,
+                              OnboardingVerifierService verifier) {
         this.botRepo = botRepo;
         this.encryption = encryption;
         this.verifier = verifier;
@@ -44,7 +46,9 @@ public class BotRegistryService {
 
     @PostConstruct
     void init() {
-        this.clientCache = Caffeine.newBuilder().maximumSize(500).build(this::loadClient);
+        this.clientCache = Caffeine.newBuilder()
+                .maximumSize(500)
+                .build(this::loadClient);
         log.info("[BotRegistry] Caffeine client cache initialised (max 500 bots)");
     }
 
@@ -60,17 +64,22 @@ public class BotRegistryService {
      */
     @Transactional(readOnly = true)
     public Optional<BotContext> resolveContext(String webhookSecret, Long groupId) {
-        return botRepo.findByWebhookSecret(webhookSecret).filter(RegisteredBot::isActive).filter(bot -> groupId.equals(bot.getGroupId())).map(bot -> toBotContext(bot, groupId));
+        return botRepo.findByWebhookSecret(webhookSecret)
+                .filter(RegisteredBot::isActive)
+                .filter(bot -> groupId.equals(bot.getGroupId()))
+                .map(bot -> toBotContext(bot, groupId));
     }
 
     // ── Registration ──────────────────────────────────────────────────────────
 
     @Transactional
-    public RegisteredBot register(Long ownerId, String plainToken, PersonaTemplate personaTemplate, String customPersonality) {
+    public RegisteredBot register(Long ownerId, String plainToken,
+                                  PersonaTemplate personaTemplate) {
         TelegramClient tempClient = new OkHttpTelegramClient(plainToken);
         BotIdentity identity = verifier.validateToken(tempClient);
         if (identity == null) {
-            throw new IllegalArgumentException("Invalid bot token. Check the token from BotFather and try again.");
+            throw new IllegalArgumentException(
+                    "Invalid bot token. Check the token from BotFather and try again.");
         }
 
         String encToken = encryption.encrypt(plainToken);
@@ -78,19 +87,29 @@ public class BotRegistryService {
             throw new IllegalStateException("This bot token is already registered.");
         }
         if (botRepo.existsByBotUsername(identity.username())) {
-            throw new IllegalStateException("@" + identity.username() + " is already registered on this platform.");
+            throw new IllegalStateException(
+                    "@" + identity.username() + " is already registered on this platform.");
         }
 
         validateWebhookOwnership(tempClient, identity.username());
 
         String secret = generateWebhookSecret();
-        RegisteredBot bot = RegisteredBot.builder().ownerId(ownerId).botTokenEnc(encToken).botUsername(identity.username()).botName(identity.firstName()).webhookSecret(secret).personaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.SHANTAJOR).personality(customPersonality).active(true).build();
+        RegisteredBot bot = RegisteredBot.builder()
+                .ownerId(ownerId)
+                .botTokenEnc(encToken)
+                .botUsername(identity.username())
+                .botName(identity.firstName())
+                .webhookSecret(secret)
+                .personaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.SHANTAJOR)
+                .active(true)
+                .build();
         bot = botRepo.save(bot);
 
         registerWebhook(tempClient, secret, identity.username());
         clientCache.put(bot.getId(), tempClient);
 
-        log.info("[BotRegistry] Registered @{} (id={}) persona={} for ownerId={}", identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
+        log.info("[BotRegistry] Registered @{} (id={}) persona={} for ownerId={}",
+                identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
         return bot;
     }
 
@@ -99,7 +118,8 @@ public class BotRegistryService {
         RegisteredBot bot = requireOwnedBot(botId, ownerId);
 
         try {
-            clientCache.get(botId).execute(DeleteWebhook.builder().dropPendingUpdates(false).build());
+            clientCache.get(botId).execute(
+                    DeleteWebhook.builder().dropPendingUpdates(false).build());
         } catch (Exception e) {
             log.warn("[BotRegistry] Failed to remove webhook for bot {}: {}", botId, e.getMessage());
         }
@@ -116,39 +136,6 @@ public class BotRegistryService {
      * Assigns a group to this bot. Called from the dashboard or auto-triggered
      * when the bot is added to a Telegram group (my_chat_member event).
      * Runs health check immediately after assignment.
-     */
-    @Transactional
-    public RegisteredBot assignGroup(Long botId, Long ownerId, Long groupId, String groupTitle) {
-        RegisteredBot bot = requireOwnedBot(botId, ownerId);
-
-        if (bot.isAssigned() && !bot.getGroupId().equals(groupId)) {
-            throw new IllegalStateException("Bot @" + bot.getBotUsername() + " is already assigned to another group. " + "Unassign it first or create a new bot for this group.");
-        }
-
-        bot.assignGroup(groupId, groupTitle);
-        bot = botRepo.save(bot);
-        bot = runVerification(bot);
-
-        log.info("[BotRegistry] Assigned group={} to bot={} status={}", groupId, botId, bot.getOnboardingStatus());
-        return bot;
-    }
-
-    /**
-     * Removes the group assignment. Called from the dashboard or auto-triggered
-     * when the bot is removed from its Telegram group (my_chat_member event).
-     */
-    @Transactional
-    public RegisteredBot unassignGroup(Long botId, Long ownerId) {
-        RegisteredBot bot = requireOwnedBot(botId, ownerId);
-        bot.unassignGroup();
-        bot = botRepo.save(bot);
-        log.info("[BotRegistry] Unassigned group from bot={}", botId);
-        return bot;
-    }
-
-    /**
-     * Re-runs health check for the bot's currently assigned group.
-     * Called from the dashboard "Re-check" button.
      */
     @Transactional
     public RegisteredBot reverify(Long botId, Long ownerId) {
@@ -168,7 +155,10 @@ public class BotRegistryService {
      */
     @Transactional(readOnly = true)
     public BotContext buildContextForBot(Long registeredBotId, Long groupId) {
-        return botRepo.findById(registeredBotId).filter(RegisteredBot::isActive).map(bot -> toBotContext(bot, groupId)).orElse(null);
+        return botRepo.findById(registeredBotId)
+                .filter(RegisteredBot::isActive)
+                .map(bot -> toBotContext(bot, groupId))
+                .orElse(null);
     }
 
     /**
@@ -178,10 +168,12 @@ public class BotRegistryService {
      */
     @Transactional
     public RegisteredBot handleBotAddedToGroup(Long botId, Long groupId, String groupTitle) {
-        RegisteredBot bot = botRepo.findById(botId).orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+        RegisteredBot bot = botRepo.findById(botId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
 
         if (bot.isAssigned() && !bot.getGroupId().equals(groupId)) {
-            log.warn("[BotRegistry] Bot={} already assigned to group={}. Rejecting group={}", botId, bot.getGroupId(), groupId);
+            log.warn("[BotRegistry] Bot={} already assigned to group={}. Rejecting group={}",
+                    botId, bot.getGroupId(), groupId);
             return bot;
         }
 
@@ -189,13 +181,15 @@ public class BotRegistryService {
         bot = botRepo.save(bot);
         bot = runVerification(bot);
 
-        log.info("[BotRegistry] Auto-assigned group={} '{}' to bot={} status={}", groupId, groupTitle, botId, bot.getOnboardingStatus());
+        log.info("[BotRegistry] Auto-assigned group={} '{}' to bot={} status={}",
+                groupId, groupTitle, botId, bot.getOnboardingStatus());
         return bot;
     }
 
     @Transactional
     public RegisteredBot handleBotRemovedFromGroup(Long botId) {
-        RegisteredBot bot = botRepo.findById(botId).orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+        RegisteredBot bot = botRepo.findById(botId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
         bot.unassignGroup();
         bot = botRepo.save(bot);
         log.info("[BotRegistry] Auto-unassigned group from bot={}", botId);
@@ -225,7 +219,8 @@ public class BotRegistryService {
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     private TelegramClient loadClient(Long botId) {
-        RegisteredBot bot = botRepo.findById(botId).orElseThrow(() -> new NoSuchElementException("RegisteredBot not found: " + botId));
+        RegisteredBot bot = botRepo.findById(botId)
+                .orElseThrow(() -> new NoSuchElementException("RegisteredBot not found: " + botId));
         String plainToken = encryption.decrypt(bot.getBotTokenEnc());
         log.debug("[BotRegistry] Created TelegramClient for bot id={} @{}", botId, bot.getBotUsername());
         return new OkHttpTelegramClient(plainToken);
@@ -247,7 +242,8 @@ public class BotRegistryService {
                 }
             }
         } catch (Exception e) {
-            log.warn("[BotRegistry] Verification error bot={} group={}: {}", bot.getId(), bot.getGroupId(), e.getMessage());
+            log.warn("[BotRegistry] Verification error bot={} group={}: {}",
+                    bot.getId(), bot.getGroupId(), e.getMessage());
             bot.setOnboardingStatus("blocked");
             bot.setOnboardingNotes("Verification failed: " + e.getMessage());
         }
@@ -256,7 +252,15 @@ public class BotRegistryService {
     }
 
     private BotContext toBotContext(RegisteredBot bot, Long groupId) {
-        return new BotContext(bot.getId(), bot.getBotUsername(), bot.getBotName(), groupId, bot.getPersonaTemplate(), bot.getPersonality(), getClient(bot.getId()));
+        return new BotContext(
+                bot.getId(),
+                bot.getBotUsername(),
+                bot.getBotName(),
+                groupId,
+                bot.getPersonaTemplate(),
+                bot.getPersonality(),
+                getClient(bot.getId())
+        );
     }
 
     private void registerWebhook(TelegramClient client, String secret, String username) {
@@ -265,7 +269,8 @@ public class BotRegistryService {
             client.execute(SetWebhook.builder().url(webhookUrl).maxConnections(40).build());
             log.info("[BotRegistry] Webhook set for @{}: {}", username, webhookUrl);
         } catch (Exception e) {
-            throw new RuntimeException("Failed to register webhook for @" + username + ": " + e.getMessage(), e);
+            throw new RuntimeException(
+                    "Failed to register webhook for @" + username + ": " + e.getMessage(), e);
         }
     }
 
@@ -273,8 +278,11 @@ public class BotRegistryService {
         try {
             WebhookInfo info = client.execute(new GetWebhookInfo());
             String existingUrl = info.getUrl();
-            if (existingUrl != null && !existingUrl.isBlank() && !existingUrl.startsWith(baseUrl)) {
-                throw new IllegalStateException("@" + username + " already has a webhook pointed to a different server: " + existingUrl + ". Remove it first.");
+            if (existingUrl != null && !existingUrl.isBlank()
+                    && !existingUrl.startsWith(baseUrl)) {
+                throw new IllegalStateException(
+                        "@" + username + " already has a webhook pointed to a different server: "
+                                + existingUrl + ". Remove it first.");
             }
         } catch (IllegalStateException e) {
             throw e;
@@ -284,7 +292,9 @@ public class BotRegistryService {
     }
 
     private RegisteredBot requireOwnedBot(Long botId, Long ownerId) {
-        return botRepo.findByIdAndOwnerIdAndActiveTrue(botId, ownerId).orElseThrow(() -> new NoSuchElementException("Bot not found or you do not own it: " + botId));
+        return botRepo.findByIdAndOwnerIdAndActiveTrue(botId, ownerId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Bot not found or you do not own it: " + botId));
     }
 
     private String generateWebhookSecret() {

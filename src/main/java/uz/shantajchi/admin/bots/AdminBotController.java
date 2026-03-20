@@ -42,7 +42,7 @@ public class AdminBotController {
     @PutMapping("/{botId}")
     public ResponseEntity<RegisteredBotDto> update(
             @PathVariable Long botId,
-            @RequestBody UpdateBotRequest request,
+            @Valid @RequestBody UpdateBotRequest request,
             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(botService.update(botId, request, principal));
     }
@@ -55,43 +55,13 @@ public class AdminBotController {
         return ResponseEntity.noContent().build();
     }
 
-    // ── Group assignment ──────────────────────────────────────────────────────
-
-    /**
-     * POST /api/admin/bots/{botId}/assign
-     * Manually assign a group to this bot from the dashboard.
-     * Alternative to the automatic assignment that happens when the bot
-     * is added to a Telegram group via my_chat_member event.
-     * <p>
-     * Body: { "groupId": -1001234567890 }
-     * Immediately runs health check. Returns full bot detail with health status.
-     */
-    @PostMapping("/{botId}/assign")
-    public ResponseEntity<RegisteredBotDetailDto> assignGroup(
-            @PathVariable Long botId,
-            @Valid @RequestBody AssignGroupRequest request,
-            @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(botService.assignGroup(botId, request, principal));
-    }
-
-    /**
-     * DELETE /api/admin/bots/{botId}/assign
-     * Remove the group assignment from this bot.
-     * Bot stops receiving messages. Can be reassigned to a new group afterwards.
-     */
-    @DeleteMapping("/{botId}/assign")
-    public ResponseEntity<RegisteredBotDetailDto> unassignGroup(
+    @GetMapping("/{botId}/setup-instructions")
+    public ResponseEntity<SetupInstructionsResponse> getSetupInstructions(
             @PathVariable Long botId,
             @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(botService.unassignGroup(botId, principal));
+        return ResponseEntity.ok(botService.getSetupInstructions(botId, principal));
     }
 
-    /**
-     * POST /api/admin/bots/{botId}/verify
-     * Re-run the onboarding health check for the bot's currently assigned group.
-     * Returns current status + step-by-step fix instructions when not healthy.
-     * This is the "Re-check" button in the dashboard.
-     */
     @PostMapping("/{botId}/verify")
     public ResponseEntity<VerifyBotResponse> verify(
             @PathVariable Long botId,
