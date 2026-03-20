@@ -26,7 +26,6 @@ public class GeminiService {
     public GeminiService(
             Client geminiClient,
             ContextAssemblyService contextAssembly,
-            @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
     ) {
         this.geminiClient = geminiClient;

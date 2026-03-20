@@ -287,7 +287,7 @@ public class TelegramUpdateListener {
         if (!msg.isReply()) return null;
         Message replied = msg.getReplyToMessage();
         if (replied == null || replied.getFrom() == null) return null;
-        if (Boolean.TRUE.equals(replied.getFrom().getIsBot())) return null;
+        if (replied.getFrom().getIsBot()) return null;
         String first = replied.getFrom().getFirstName();
         String last = replied.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
