@@ -101,14 +101,18 @@ public class BotRegistryService {
             bot.setOwnerId(ownerId);
             bot.setPersonaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.SHANTAJOR);
             bot.setWebhookSecret(generateWebhookSecret());
-            bot.unassignGroup();
             bot = botRepo.save(bot);
 
             registerWebhook(tempClient, bot.getWebhookSecret(), identity.username());
             clientCache.put(bot.getId(), tempClient);
 
-            log.info("[BotRegistry] Reactivated @{} (id={}) persona={} for ownerId={}",
-                    identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
+           if (bot.isAssigned()) {
+                bot = runVerification(bot);
+            }
+
+            log.info("[BotRegistry] Reactivated @{} (id={}) persona={} group={} status={}",
+                    identity.username(), bot.getId(), bot.getPersonaTemplate(),
+                    bot.getGroupId(), bot.getOnboardingStatus());
             notifyRegistered(ownerId, bot);
             return bot;
         }
@@ -272,12 +276,21 @@ public class BotRegistryService {
 
     private void notifyRegistered(Long ownerId, RegisteredBot bot) {
         if (ownerId == null) return;
-        sendDm(ownerId, "✅ *Bot registered successfully*\n\n"
-                + "Bot: @" + bot.getBotUsername() + "\n"
-                + "Name: " + bot.getBotName() + "\n"
-                + "Persona: " + bot.getPersonaTemplate().name() + "\n\n"
-                + "Now add @" + bot.getBotUsername() + " to your group as an administrator "
-                + "and it will activate automatically.");
+        StringBuilder msg = new StringBuilder("✅ *Bot registered successfully*\n\n")
+                .append("Bot: @").append(bot.getBotUsername()).append("\n")
+                .append("Name: ").append(bot.getBotName()).append("\n")
+                .append("Persona: ").append(bot.getPersonaTemplate().name()).append("\n");
+
+        if (bot.isAssigned()) {
+            msg.append("Group: ").append(bot.getGroupTitle() != null
+                            ? bot.getGroupTitle() : String.valueOf(bot.getGroupId())).append("\n")
+                    .append("Status: ").append(bot.getOnboardingStatus()).append("\n");
+        } else {
+            msg.append("\nNow add @").append(bot.getBotUsername())
+                    .append(" to your group as an administrator and it will activate automatically.");
+        }
+
+        sendDm(ownerId, msg.toString());
     }
 
     private void sendDm(Long ownerId, String text) {
