@@ -90,8 +90,7 @@ public class BotRegistryService {
 
         String encToken = encryption.encrypt(plainToken);
 
-        // If an inactive row exists for this token, reactivate it
-        Optional<RegisteredBot> existing = botRepo.findByBotTokenEnc(encToken);
+        Optional<RegisteredBot> existing = botRepo.findByBotUsername(identity.username());
         if (existing.isPresent()) {
             RegisteredBot bot = existing.get();
             if (bot.isActive()) {
@@ -99,6 +98,7 @@ public class BotRegistryService {
             }
             bot.setActive(true);
             bot.setOwnerId(ownerId);
+            bot.setBotTokenEnc(encToken);
             bot.setPersonaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.SHANTAJOR);
             bot.setWebhookSecret(generateWebhookSecret());
             bot = botRepo.save(bot);
@@ -106,7 +106,7 @@ public class BotRegistryService {
             registerWebhook(tempClient, bot.getWebhookSecret(), identity.username());
             clientCache.put(bot.getId(), tempClient);
 
-           if (bot.isAssigned()) {
+            if (bot.isAssigned()) {
                 bot = runVerification(bot);
             }
 
@@ -115,12 +115,6 @@ public class BotRegistryService {
                     bot.getGroupId(), bot.getOnboardingStatus());
             notifyRegistered(ownerId, bot);
             return bot;
-        }
-
-        // Check for username conflict among active bots only
-        if (botRepo.existsByBotUsernameAndActiveTrue(identity.username())) {
-            throw new IllegalStateException(
-                    "@" + identity.username() + " is already registered on this platform.");
         }
 
         validateWebhookOwnership(tempClient, identity.username());
