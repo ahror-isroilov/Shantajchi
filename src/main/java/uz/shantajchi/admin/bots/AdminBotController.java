@@ -83,11 +83,22 @@ public class AdminBotController {
         return ResponseEntity.ok(botService.getStyleOptions(personaTemplate));
     }
 
-    @GetMapping("/{botId}/knowledge")
-    public ResponseEntity<List<KnowledgeItemDto>> listKnowledge(
+    @GetMapping("/{botId}/knowledge/summary")
+    public ResponseEntity<KnowledgeSummaryDto> getKnowledgeSummary(
             @PathVariable Long botId,
             @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(botService.listKnowledgeItems(botId, principal));
+        return ResponseEntity.ok(botService.getKnowledgeSummary(botId, principal));
+    }
+
+    @GetMapping("/{botId}/knowledge")
+    public ResponseEntity<PageDto<KnowledgeItemDto>> listKnowledge(
+            @PathVariable Long botId,
+            @RequestParam uz.shantajchi.admin.bots.BotKnowledgeItem.KnowledgeCategory category,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(
+                botService.listKnowledgeByCategory(botId, category, page, size, principal));
     }
 
     @PutMapping("/{botId}/knowledge")

@@ -6,11 +6,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
+import uz.shantajchi.admin.bots.BotKnowledgeItem;
 import uz.shantajchi.admin.bots.CommunicationStyle;
 import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.admin.dto.AdminDtos.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 
@@ -76,13 +78,32 @@ public class AdminBotService {
     }
 
     @Transactional(readOnly = true)
-    public List<KnowledgeItemDto> listKnowledgeItems(Long botId, AdminUserDetails principal) {
+    public KnowledgeSummaryDto getKnowledgeSummary(Long botId, AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
         Long ownerId = resolveOwnerId(botId, principal);
-        return knowledgeService.listItems(botId, ownerId).stream()
+        Map<BotKnowledgeItem.KnowledgeCategory, Long> counts =
+                knowledgeService.getCategoryCounts(botId, ownerId);
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        List<KnowledgeCategoryCountDto> categories = counts.entrySet().stream()
+                .map(e -> new KnowledgeCategoryCountDto(e.getKey().name(), e.getValue()))
+                .collect(Collectors.toList());
+        return new KnowledgeSummaryDto(categories, total);
+    }
+
+    @Transactional(readOnly = true)
+    public PageDto<KnowledgeItemDto> listKnowledgeByCategory(Long botId,
+                                                             BotKnowledgeItem.KnowledgeCategory category,
+                                                             int page, int size,
+                                                             AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        var result = knowledgeService.listItemsByCategory(botId, ownerId, category, page, size);
+        List<KnowledgeItemDto> content = result.getContent().stream()
                 .map(i -> new KnowledgeItemDto(i.getId(), i.getCategory().name(),
                         i.getItemKey(), i.getItemValue()))
                 .collect(Collectors.toList());
+        return new PageDto<>(content, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
     }
 
     @Transactional

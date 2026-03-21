@@ -208,6 +208,18 @@ public final class AdminDtos {
     ) {
     }
 
+    public record KnowledgeCategoryCountDto(
+            String category,
+            long count
+    ) {
+    }
+
+    public record KnowledgeSummaryDto(
+            List<KnowledgeCategoryCountDto> categories,
+            long totalItems
+    ) {
+    }
+
     public record StyleOptionDto(
             String value,
             String displayName

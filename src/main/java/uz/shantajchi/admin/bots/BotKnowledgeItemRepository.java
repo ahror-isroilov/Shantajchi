@@ -1,5 +1,7 @@
 package uz.shantajchi.admin.bots;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,10 +16,14 @@ public interface BotKnowledgeItemRepository extends JpaRepository<BotKnowledgeIt
 
     List<BotKnowledgeItem> findByRegisteredBotIdAndActiveTrue(Long registeredBotId);
 
-    List<BotKnowledgeItem> findByRegisteredBotIdAndCategoryAndActiveTrue(
-            Long registeredBotId, BotKnowledgeItem.KnowledgeCategory category);
+    Page<BotKnowledgeItem> findByRegisteredBotIdAndCategoryAndActiveTrue(
+            Long registeredBotId, BotKnowledgeItem.KnowledgeCategory category, Pageable pageable);
 
     Optional<BotKnowledgeItem> findByRegisteredBotIdAndItemKey(Long registeredBotId, String itemKey);
+
+    @Query("SELECT k.category, COUNT(k) FROM BotKnowledgeItem k " +
+            "WHERE k.registeredBotId = :botId AND k.active = true GROUP BY k.category")
+    List<Object[]> countByCategory(@Param("botId") Long botId);
 
     @Modifying
     @Query("UPDATE BotKnowledgeItem k SET k.active = false " +

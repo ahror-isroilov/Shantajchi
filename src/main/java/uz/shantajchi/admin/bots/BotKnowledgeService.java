@@ -2,10 +2,14 @@ package uz.shantajchi.admin.bots;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.bots.BotKnowledgeItem.KnowledgeCategory;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -72,6 +76,28 @@ public class BotKnowledgeService {
     public List<BotKnowledgeItem> listItems(Long botId, Long ownerId) {
         requireOwnedBot(botId, ownerId);
         return itemRepo.findByRegisteredBotIdAndActiveTrue(botId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<BotKnowledgeItem> listItemsByCategory(Long botId, Long ownerId,
+                                                      KnowledgeCategory category,
+                                                      int page, int size) {
+        requireOwnedBot(botId, ownerId);
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        return itemRepo.findByRegisteredBotIdAndCategoryAndActiveTrue(botId, category, pageRequest);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<KnowledgeCategory, Long> getCategoryCounts(Long botId, Long ownerId) {
+        requireOwnedBot(botId, ownerId);
+        Map<KnowledgeCategory, Long> counts = itemRepo.countByCategory(botId).stream()
+                .collect(Collectors.toMap(
+                        row -> (KnowledgeCategory) row[0],
+                        row -> (Long) row[1]));
+        // Ensure all categories are present even if count is 0
+        Arrays.stream(KnowledgeCategory.values())
+                .forEach(cat -> counts.putIfAbsent(cat, 0L));
+        return counts;
     }
 
     // ── Context block for Gemini injection ────────────────────────────────────
