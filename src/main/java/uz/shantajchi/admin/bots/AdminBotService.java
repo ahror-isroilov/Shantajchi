@@ -28,10 +28,17 @@ public class AdminBotService {
     // ── List
 
     @Transactional(readOnly = true)
-    public List<RegisteredBotDto> listBots(AdminUserDetails principal) {
-        List<RegisteredBot> bots = principal.isSuperAdmin()
-                ? registry.listAllBots()
-                : registry.listBotsForOwner(principal.getOwnerId());
+    public List<RegisteredBotDto> listBots(AdminUserDetails principal, boolean includeInactive) {
+        List<RegisteredBot> bots;
+        if (includeInactive) {
+            bots = principal.isSuperAdmin()
+                    ? registry.listAllBotsAll()
+                    : registry.listBotsForOwnerAll(principal.getOwnerId());
+        } else {
+            bots = principal.isSuperAdmin()
+                    ? registry.listAllBots()
+                    : registry.listBotsForOwner(principal.getOwnerId());
+        }
         return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());
     }
 
@@ -129,6 +136,19 @@ public class AdminBotService {
     public void deactivate(Long botId, AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
         registry.deactivate(botId, resolveOwnerId(botId, principal));
+    }
+
+    @Transactional
+    public RegisteredBotDto reactivate(Long botId, AdminUserDetails principal) {
+        requireAnyBot(botId, principal);
+        RegisteredBot bot = registry.reactivate(botId, resolveOwnerIdAny(botId, principal));
+        return toSummaryDto(bot);
+    }
+
+    @Transactional
+    public void deletePermanently(Long botId, AdminUserDetails principal) {
+        requireAnyBot(botId, principal);
+        registry.deletePermanently(botId, resolveOwnerIdAny(botId, principal));
     }
 
     public SetupInstructionsResponse getSetupInstructions(Long botId, AdminUserDetails principal) {
@@ -244,7 +264,23 @@ public class AdminBotService {
         return bot;
     }
 
+    private RegisteredBot requireAnyBot(Long botId, AdminUserDetails principal) {
+        RegisteredBot bot = botRepo.findById(botId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+        if (!principal.isSuperAdmin() && !principal.getOwnerId().equals(bot.getOwnerId())) {
+            throw new AccessDeniedException("You do not own this bot.");
+        }
+        return bot;
+    }
+
     private Long resolveOwnerId(Long botId, AdminUserDetails principal) {
+        if (principal.isSuperAdmin()) {
+            return botRepo.findById(botId).map(RegisteredBot::getOwnerId).orElse(null);
+        }
+        return principal.getOwnerId();
+    }
+
+    private Long resolveOwnerIdAny(Long botId, AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
             return botRepo.findById(botId).map(RegisteredBot::getOwnerId).orElse(null);
         }

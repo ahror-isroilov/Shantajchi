@@ -256,8 +256,59 @@ public class BotRegistryService {
     }
 
     @Transactional(readOnly = true)
+    public List<RegisteredBot> listBotsForOwnerAll(Long ownerId) {
+        return botRepo.findByOwnerId(ownerId);
+    }
+
+    @Transactional(readOnly = true)
     public List<RegisteredBot> listAllBots() {
         return botRepo.findAllByActiveTrue();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RegisteredBot> listAllBotsAll() {
+        return botRepo.findAll();
+    }
+
+    @Transactional
+    public RegisteredBot reactivate(Long botId, Long ownerId) {
+        RegisteredBot bot = botRepo.findByIdAndOwnerIdAny(botId, ownerId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+        if (bot.isActive()) throw new IllegalStateException("Bot is already active.");
+
+        bot.setActive(true);
+        bot.setWebhookSecret(generateWebhookSecret());
+        bot = botRepo.save(bot);
+
+        TelegramClient client = loadClient(bot.getId());
+        clientCache.put(bot.getId(), client);
+        registerWebhook(client, bot.getWebhookSecret(), bot.getBotUsername());
+
+        if (bot.isAssigned()) bot = runVerification(bot);
+
+        log.info("[BotRegistry] Reactivated bot id={} @{}", botId, bot.getBotUsername());
+        notifyRegistered(bot.getOwnerId(), bot);
+        return bot;
+    }
+
+    @Transactional
+    public void deletePermanently(Long botId, Long ownerId) {
+        RegisteredBot bot = botRepo.findByIdAndOwnerIdAny(botId, ownerId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+
+        if (bot.isActive()) {
+            try {
+                clientCache.get(botId).execute(
+                        DeleteWebhook.builder().dropPendingUpdates(false).build());
+            } catch (Exception e) {
+                log.warn("[BotRegistry] Failed to remove webhook before permanent delete bot={}: {}",
+                        botId, e.getMessage());
+            }
+            clientCache.invalidate(botId);
+        }
+
+        botRepo.delete(bot);
+        log.info("[BotRegistry] Permanently deleted bot id={} @{}", botId, bot.getBotUsername());
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────

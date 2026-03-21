@@ -20,8 +20,9 @@ public class AdminBotController {
 
     @GetMapping
     public ResponseEntity<List<RegisteredBotDto>> listBots(
+            @RequestParam(defaultValue = "false") boolean includeInactive,
             @AuthenticationPrincipal AdminUserDetails principal) {
-        return ResponseEntity.ok(botService.listBots(principal));
+        return ResponseEntity.ok(botService.listBots(principal, includeInactive));
     }
 
     @GetMapping("/{botId}")
@@ -52,6 +53,21 @@ public class AdminBotController {
             @PathVariable Long botId,
             @AuthenticationPrincipal AdminUserDetails principal) {
         botService.deactivate(botId, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{botId}/reactivate")
+    public ResponseEntity<RegisteredBotDto> reactivate(
+            @PathVariable Long botId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.reactivate(botId, principal));
+    }
+
+    @DeleteMapping("/{botId}/permanent")
+    public ResponseEntity<Void> deletePermanently(
+            @PathVariable Long botId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        botService.deletePermanently(botId, principal);
         return ResponseEntity.noContent().build();
     }
 

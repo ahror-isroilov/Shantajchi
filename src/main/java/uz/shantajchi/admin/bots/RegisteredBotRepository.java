@@ -13,12 +13,11 @@ import java.util.Optional;
 
 @Repository
 public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Long> {
-
-    Page<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId,Pageable pageable);
+    Page<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId, Pageable pageable);
     List<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId);
+    List<RegisteredBot> findByOwnerId(Long ownerId);
 
     Page<RegisteredBot> findAllByActiveTrue(Pageable pageable);
-
     List<RegisteredBot> findAllByActiveTrue();
 
     Optional<RegisteredBot> findByWebhookSecret(String webhookSecret);
@@ -34,6 +33,10 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
     @Query("SELECT b FROM RegisteredBot b WHERE b.ownerId = :ownerId AND b.id = :id AND b.active = true")
     Optional<RegisteredBot> findByIdAndOwnerIdAndActiveTrue(@Param("id") Long id,
                                                             @Param("ownerId") Long ownerId);
+
+    @Query("SELECT b FROM RegisteredBot b WHERE b.ownerId = :ownerId AND b.id = :id")
+    Optional<RegisteredBot> findByIdAndOwnerIdAny(@Param("id") Long id,
+                                                  @Param("ownerId") Long ownerId);
 
     Page<RegisteredBot> findByOwnerId(Long ownerId, Pageable pageable);
 
