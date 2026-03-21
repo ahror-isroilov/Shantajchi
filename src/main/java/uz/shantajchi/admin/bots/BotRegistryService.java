@@ -58,15 +58,14 @@ public class BotRegistryService {
         return clientCache.get(registeredBotId);
     }
 
-    /**
-     * Resolves BotContext from a webhook secret + groupId.
-     * The group must match the bot's assigned group_id.
-     */
     @Transactional(readOnly = true)
     public Optional<BotContext> resolveContext(String webhookSecret, Long groupId) {
         return botRepo.findByWebhookSecret(webhookSecret)
                 .filter(RegisteredBot::isActive)
-                .filter(bot -> groupId.equals(bot.getGroupId()))
+                .filter(bot -> {
+                    if (!bot.isAssigned()) return true;
+                    return groupId.equals(bot.getGroupId());
+                })
                 .map(bot -> toBotContext(bot, groupId));
     }
 

@@ -29,6 +29,8 @@ public class WhiteLabelWebhookController {
         Long groupId = extractGroupId(update);
         if (groupId == null) return ResponseEntity.ok().build();
 
+        if (update.hasMyChatMember() && groupId > 0) return ResponseEntity.ok().build();
+
         Optional<BotContext> ctx = botRegistry.resolveContext(secret, groupId);
         if (ctx.isEmpty()) {
             log.warn("[WLWebhook] No bot found for secret={} group={} — ignoring", secret, groupId);
