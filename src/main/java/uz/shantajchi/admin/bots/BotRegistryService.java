@@ -89,10 +89,32 @@ public class BotRegistryService {
         }
 
         String encToken = encryption.encrypt(plainToken);
-        if (botRepo.existsByBotTokenEnc(encToken)) {
-            throw new IllegalStateException("This bot token is already registered.");
+
+        // If an inactive row exists for this token, reactivate it
+        Optional<RegisteredBot> existing = botRepo.findByBotTokenEnc(encToken);
+        if (existing.isPresent()) {
+            RegisteredBot bot = existing.get();
+            if (bot.isActive()) {
+                throw new IllegalStateException("This bot token is already registered.");
+            }
+            bot.setActive(true);
+            bot.setOwnerId(ownerId);
+            bot.setPersonaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.SHANTAJOR);
+            bot.setWebhookSecret(generateWebhookSecret());
+            bot.unassignGroup();
+            bot = botRepo.save(bot);
+
+            registerWebhook(tempClient, bot.getWebhookSecret(), identity.username());
+            clientCache.put(bot.getId(), tempClient);
+
+            log.info("[BotRegistry] Reactivated @{} (id={}) persona={} for ownerId={}",
+                    identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
+            notifyRegistered(ownerId, bot);
+            return bot;
         }
-        if (botRepo.existsByBotUsername(identity.username())) {
+
+        // Check for username conflict among active bots only
+        if (botRepo.existsByBotUsernameAndActiveTrue(identity.username())) {
             throw new IllegalStateException(
                     "@" + identity.username() + " is already registered on this platform.");
         }
@@ -116,17 +138,7 @@ public class BotRegistryService {
 
         log.info("[BotRegistry] Registered @{} (id={}) persona={} for ownerId={}",
                 identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
-
-        if (ownerId != null) {
-            String msg = "✅ *Bot registered successfully*\n\n"
-                    + "Bot: @" + bot.getBotUsername() + "\n"
-                    + "Name: " + bot.getBotName() + "\n"
-                    + "Persona: " + bot.getPersonaTemplate().name() + "\n\n"
-                    + "Now add @" + bot.getBotUsername() + " to your group as an administrator "
-                    + "and it will activate automatically.";
-            sendDm(ownerId, msg);
-        }
-
+        notifyRegistered(ownerId, bot);
         return bot;
     }
 
@@ -256,6 +268,16 @@ public class BotRegistryService {
         String plainToken = encryption.decrypt(bot.getBotTokenEnc());
         log.debug("[BotRegistry] Created TelegramClient for bot id={} @{}", botId, bot.getBotUsername());
         return new OkHttpTelegramClient(plainToken);
+    }
+
+    private void notifyRegistered(Long ownerId, RegisteredBot bot) {
+        if (ownerId == null) return;
+        sendDm(ownerId, "✅ *Bot registered successfully*\n\n"
+                + "Bot: @" + bot.getBotUsername() + "\n"
+                + "Name: " + bot.getBotName() + "\n"
+                + "Persona: " + bot.getPersonaTemplate().name() + "\n\n"
+                + "Now add @" + bot.getBotUsername() + " to your group as an administrator "
+                + "and it will activate automatically.");
     }
 
     private void sendDm(Long ownerId, String text) {

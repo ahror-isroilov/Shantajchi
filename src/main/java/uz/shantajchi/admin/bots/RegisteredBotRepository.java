@@ -23,11 +23,13 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
 
     Optional<RegisteredBot> findByWebhookSecret(String webhookSecret);
 
+    Optional<RegisteredBot> findByBotTokenEnc(String botTokenEnc);
+
     Optional<RegisteredBot> findByBotUsername(String botUsername);
 
-    boolean existsByBotTokenEnc(String botTokenEnc);
+    boolean existsByBotTokenEncAndActiveTrue(String botTokenEnc);
 
-    boolean existsByBotUsername(String botUsername);
+    boolean existsByBotUsernameAndActiveTrue(String botUsername);
 
     @Query("SELECT b FROM RegisteredBot b WHERE b.ownerId = :ownerId AND b.id = :id AND b.active = true")
     Optional<RegisteredBot> findByIdAndOwnerIdAndActiveTrue(@Param("id") Long id,
