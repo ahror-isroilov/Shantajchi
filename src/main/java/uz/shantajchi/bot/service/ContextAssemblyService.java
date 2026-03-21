@@ -5,7 +5,10 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.bots.BotContext;
+import uz.shantajchi.admin.bots.BotKnowledgeService;
 import uz.shantajchi.admin.bots.PersonaTemplate;
+import uz.shantajchi.admin.bots.RegisteredBot;
+import uz.shantajchi.admin.bots.RegisteredBotRepository;
 import uz.shantajchi.service.ChatContextBuffer;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
@@ -22,19 +25,25 @@ public class ContextAssemblyService {
     private final BotMoodService botMoodService;
     private final MemberKnowledgeService memberKnowledgeService;
     private final ChatContextBuffer contextBuffer;
+    private final BotKnowledgeService botKnowledgeService;
+    private final RegisteredBotRepository botRepo;
 
     public ContextAssemblyService(
             @Qualifier("systemPrompt") String shantajorPrompt,
             OwnerDirectiveService directiveService,
             BotMoodService botMoodService,
             MemberKnowledgeService memberKnowledgeService,
-            ChatContextBuffer contextBuffer
+            ChatContextBuffer contextBuffer,
+            BotKnowledgeService botKnowledgeService,
+            RegisteredBotRepository botRepo
     ) {
         this.shantajorPrompt = shantajorPrompt;
         this.directiveService = directiveService;
         this.botMoodService = botMoodService;
         this.memberKnowledgeService = memberKnowledgeService;
         this.contextBuffer = contextBuffer;
+        this.botKnowledgeService = botKnowledgeService;
+        this.botRepo = botRepo;
     }
 
     @Transactional(readOnly = true)
@@ -73,9 +82,19 @@ public class ContextAssemblyService {
         // 1. System prompt — persona-aware
         sj.add(resolveSystemPrompt(ctx));
 
-        // 2. Owner directives
-        String directives = directiveService.buildDirectiveBlock(groupId);
-        if (!directives.isBlank()) sj.add(directives);
+        // 2. Business context + knowledge base (business bots) OR owner directives (Shantajor)
+        if (isBusiness && ctx.registeredBotId() != null) {
+            RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
+            if (bot != null) {
+                String personaConfig = botKnowledgeService.buildPersonaConfigBlock(bot);
+                if (!personaConfig.isBlank()) sj.add(personaConfig);
+            }
+            String knowledgeBlock = botKnowledgeService.buildKnowledgeBlock(ctx.registeredBotId());
+            if (!knowledgeBlock.isBlank()) sj.add(knowledgeBlock);
+        } else {
+            String directives = directiveService.buildDirectiveBlock(groupId);
+            if (!directives.isBlank()) sj.add(directives);
+        }
 
         // 3. Member profiles
         MemberKnowledgeService.KnowledgeContext knowledge =
@@ -139,9 +158,8 @@ public class ContextAssemblyService {
             return shantajorPrompt;
         }
         String templatePrompt = ctx.personaTemplate()
-                .buildSystemPrompt(ctx.effectiveName(), ctx.personalityOverride());
-        // CUSTOM persona: personalityOverride is the full prompt
-        // Other business personas: templatePrompt is the base; personalityOverride appended if set
+                .buildSystemPrompt(ctx.effectiveName(), ctx.personalityOverride(),
+                        ctx.communicationStyle());
         if (ctx.personaTemplate() == PersonaTemplate.CUSTOM) {
             return templatePrompt != null && !templatePrompt.isBlank()
                     ? templatePrompt : shantajorPrompt;

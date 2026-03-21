@@ -1,0 +1,134 @@
+package uz.shantajchi.admin.bots;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import uz.shantajchi.admin.bots.BotKnowledgeItem.KnowledgeCategory;
+
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class BotKnowledgeService {
+
+    private final RegisteredBotRepository botRepo;
+    private final BotKnowledgeItemRepository itemRepo;
+
+    // ── Persona config ────────────────────────────────────────────────────────
+
+    @Transactional
+    public RegisteredBot updatePersonaConfig(Long botId, Long ownerId,
+                                             CommunicationStyle communicationStyle,
+                                             String businessName,
+                                             String businessDescription,
+                                             String escalationContact,
+                                             String customInstructions) {
+        RegisteredBot bot = requireOwnedBot(botId, ownerId);
+        if (communicationStyle != null) bot.setCommunicationStyle(communicationStyle);
+        if (businessName != null)        bot.setBusinessName(businessName.isBlank() ? null : businessName);
+        if (businessDescription != null) bot.setBusinessDescription(businessDescription.isBlank() ? null : businessDescription);
+        if (escalationContact != null)   bot.setEscalationContact(escalationContact.isBlank() ? null : escalationContact);
+        if (customInstructions != null)  bot.setCustomInstructions(customInstructions.isBlank() ? null : customInstructions);
+        return botRepo.save(bot);
+    }
+
+    // ── Knowledge base CRUD ───────────────────────────────────────────────────
+
+    @Transactional
+    public BotKnowledgeItem upsertItem(Long botId, Long ownerId,
+                                       KnowledgeCategory category,
+                                       String key, String value) {
+        requireOwnedBot(botId, ownerId);
+        BotKnowledgeItem item = itemRepo.findByRegisteredBotIdAndItemKey(botId, key)
+                .orElseGet(() -> BotKnowledgeItem.builder()
+                        .registeredBotId(botId)
+                        .category(category)
+                        .itemKey(key)
+                        .build());
+        item.setCategory(category);
+        item.setItemValue(value);
+        item.setActive(true);
+        return itemRepo.save(item);
+    }
+
+    @Transactional
+    public void deleteItem(Long botId, Long ownerId, Long itemId) {
+        requireOwnedBot(botId, ownerId);
+        itemRepo.findById(itemId).ifPresent(item -> {
+            if (!item.getRegisteredBotId().equals(botId)) {
+                throw new NoSuchElementException("Item not found: " + itemId);
+            }
+            item.setActive(false);
+            itemRepo.save(item);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public List<BotKnowledgeItem> listItems(Long botId, Long ownerId) {
+        requireOwnedBot(botId, ownerId);
+        return itemRepo.findByRegisteredBotIdAndActiveTrue(botId);
+    }
+
+    // ── Context block for Gemini injection ────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public String buildKnowledgeBlock(Long registeredBotId) {
+        List<BotKnowledgeItem> items = itemRepo.findByRegisteredBotIdAndActiveTrue(registeredBotId);
+        if (items.isEmpty()) return "";
+
+        Map<KnowledgeCategory, List<BotKnowledgeItem>> byCategory = items.stream()
+                .collect(Collectors.groupingBy(BotKnowledgeItem::getCategory));
+
+        StringBuilder sb = new StringBuilder("[KNOWLEDGE BASE]\n");
+
+        appendCategory(sb, "Products & Services", byCategory.get(KnowledgeCategory.PRODUCT));
+        appendCategory(sb, "Frequently Asked Questions", byCategory.get(KnowledgeCategory.FAQ));
+        appendCategory(sb, "Policies", byCategory.get(KnowledgeCategory.POLICY));
+        appendCategory(sb, "Working Hours", byCategory.get(KnowledgeCategory.HOURS));
+        appendCategory(sb, "Contact Information", byCategory.get(KnowledgeCategory.CONTACT));
+
+        sb.append("[END KNOWLEDGE BASE]");
+        return sb.toString();
+    }
+
+    @Transactional(readOnly = true)
+    public String buildPersonaConfigBlock(RegisteredBot bot) {
+        StringBuilder sb = new StringBuilder("[BUSINESS CONTEXT]\n");
+
+        if (bot.getBusinessName() != null)
+            sb.append("Business name: ").append(bot.getBusinessName()).append("\n");
+
+        if (bot.getBusinessDescription() != null)
+            sb.append("About: ").append(bot.getBusinessDescription()).append("\n");
+
+        if (bot.getEscalationContact() != null)
+            sb.append("Escalation contact (use when you cannot help): ")
+                    .append(bot.getEscalationContact()).append("\n");
+
+        if (bot.getCustomInstructions() != null)
+            sb.append("Additional instructions: ").append(bot.getCustomInstructions()).append("\n");
+
+        sb.append("[END BUSINESS CONTEXT]");
+
+        String result = sb.toString();
+        if (result.equals("[BUSINESS CONTEXT]\n[END BUSINESS CONTEXT]")) return "";
+        return result;
+    }
+
+    private void appendCategory(StringBuilder sb, String label, List<BotKnowledgeItem> items) {
+        if (items == null || items.isEmpty()) return;
+        sb.append("\n").append(label).append(":\n");
+        items.forEach(item -> sb.append("- ").append(item.getItemKey())
+                .append(": ").append(item.getItemValue()).append("\n"));
+    }
+
+    private RegisteredBot requireOwnedBot(Long botId, Long ownerId) {
+        return botRepo.findByIdAndOwnerIdAndActiveTrue(botId, ownerId)
+                .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+    }
+}

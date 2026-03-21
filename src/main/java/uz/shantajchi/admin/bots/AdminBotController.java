@@ -68,4 +68,42 @@ public class AdminBotController {
             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(botService.verify(botId, principal));
     }
+
+    @PutMapping("/{botId}/config")
+    public ResponseEntity<RegisteredBotDetailDto> updatePersonaConfig(
+            @PathVariable Long botId,
+            @RequestBody UpdatePersonaConfigRequest request,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.updatePersonaConfig(botId, request, principal));
+    }
+
+    @GetMapping("/styles")
+    public ResponseEntity<List<StyleOptionDto>> getStyleOptions(
+            @RequestParam PersonaTemplate personaTemplate) {
+        return ResponseEntity.ok(botService.getStyleOptions(personaTemplate));
+    }
+
+    @GetMapping("/{botId}/knowledge")
+    public ResponseEntity<List<KnowledgeItemDto>> listKnowledge(
+            @PathVariable Long botId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.listKnowledgeItems(botId, principal));
+    }
+
+    @PutMapping("/{botId}/knowledge")
+    public ResponseEntity<KnowledgeItemDto> upsertKnowledge(
+            @PathVariable Long botId,
+            @Valid @RequestBody UpsertKnowledgeItemRequest request,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.upsertKnowledgeItem(botId, request, principal));
+    }
+
+    @DeleteMapping("/{botId}/knowledge/{itemId}")
+    public ResponseEntity<Void> deleteKnowledge(
+            @PathVariable Long botId,
+            @PathVariable Long itemId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        botService.deleteKnowledgeItem(botId, itemId, principal);
+        return ResponseEntity.noContent().build();
+    }
 }

@@ -35,6 +35,22 @@ public class RegisteredBot {
     @Builder.Default
     private PersonaTemplate personaTemplate = PersonaTemplate.SHANTAJOR;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "communication_style", length = 30)
+    private CommunicationStyle communicationStyle;
+
+    @Column(name = "business_name", length = 200)
+    private String businessName;
+
+    @Column(name = "business_description", columnDefinition = "TEXT")
+    private String businessDescription;
+
+    @Column(name = "escalation_contact", length = 200)
+    private String escalationContact;
+
+    @Column(name = "custom_instructions", columnDefinition = "TEXT")
+    private String customInstructions;
+
     @Column(name = "personality", columnDefinition = "TEXT")
     private String personality;
 

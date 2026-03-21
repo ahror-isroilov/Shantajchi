@@ -22,6 +22,7 @@ public record BotContext(
         String          botName,
         Long            lockedGroupId,
         PersonaTemplate personaTemplate,
+        CommunicationStyle communicationStyle,
         String          personalityOverride,
         TelegramClient  client
 ) {

@@ -6,6 +6,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
+import uz.shantajchi.admin.bots.CommunicationStyle;
+import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.admin.dto.AdminDtos.*;
 
 import java.util.List;
@@ -17,8 +19,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminBotService {
 
-    private final BotRegistryService registry;
+    private final BotRegistryService      registry;
     private final RegisteredBotRepository botRepo;
+    private final BotKnowledgeService     knowledgeService;
 
     // ── List
 
@@ -50,6 +53,55 @@ public class AdminBotService {
         bot.setPersonaTemplate(req.personaTemplate());
         botRepo.save(bot);
         return toSummaryDto(bot);
+    }
+
+    @Transactional
+    public RegisteredBotDetailDto updatePersonaConfig(Long botId,
+                                                      UpdatePersonaConfigRequest req,
+                                                      AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        RegisteredBot bot = knowledgeService.updatePersonaConfig(
+                botId, ownerId,
+                req.communicationStyle(),
+                req.businessName(), req.businessDescription(),
+                req.escalationContact(), req.customInstructions());
+        return toDetailDto(bot);
+    }
+
+    public List<StyleOptionDto> getStyleOptions(PersonaTemplate personaTemplate) {
+        return CommunicationStyle.forPersona(personaTemplate).stream()
+                .map(s -> new StyleOptionDto(s.name(), s.getDisplayName()))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<KnowledgeItemDto> listKnowledgeItems(Long botId, AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        return knowledgeService.listItems(botId, ownerId).stream()
+                .map(i -> new KnowledgeItemDto(i.getId(), i.getCategory().name(),
+                        i.getItemKey(), i.getItemValue()))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public KnowledgeItemDto upsertKnowledgeItem(Long botId,
+                                                UpsertKnowledgeItemRequest req,
+                                                AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        BotKnowledgeItem item = knowledgeService.upsertItem(
+                botId, ownerId, req.category(), req.itemKey(), req.itemValue());
+        return new KnowledgeItemDto(item.getId(), item.getCategory().name(),
+                item.getItemKey(), item.getItemValue());
+    }
+
+    @Transactional
+    public void deleteKnowledgeItem(Long botId, Long itemId, AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        knowledgeService.deleteItem(botId, ownerId, itemId);
     }
 
     @Transactional
@@ -141,6 +193,11 @@ public class AdminBotService {
                 bot.getBotUsername(),
                 bot.getBotName(),
                 bot.getPersonaTemplate(),
+                bot.getCommunicationStyle(),
+                bot.getBusinessName(),
+                bot.getBusinessDescription(),
+                bot.getEscalationContact(),
+                bot.getCustomInstructions(),
                 bot.isActive(),
                 bot.getGroupId(),
                 bot.getGroupTitle(),

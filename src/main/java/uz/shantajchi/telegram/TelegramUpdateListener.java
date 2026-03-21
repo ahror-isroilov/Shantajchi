@@ -85,7 +85,7 @@ public class TelegramUpdateListener {
 
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
-                null, PersonaTemplate.SHANTAJOR, null, mainTelegramClient);
+                null, PersonaTemplate.SHANTAJOR, null, null, mainTelegramClient);
         onUpdate(update, ctx);
     }
 
@@ -126,7 +126,7 @@ public class TelegramUpdateListener {
         String chatIdStr = String.valueOf(chatId);
         String replyToName = resolveReplyToName(msg);
 
-        if (userId != null) {
+        if (userId != null && !ctx.isBusinessPersona()) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg, ctx)) {
                 String textToClassify = hasVoice

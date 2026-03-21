@@ -162,6 +162,11 @@ public final class AdminDtos {
             String botUsername,
             String botName,
             PersonaTemplate personaTemplate,
+            uz.shantajchi.admin.bots.CommunicationStyle communicationStyle,
+            String businessName,
+            String businessDescription,
+            String escalationContact,
+            String customInstructions,
             boolean active,
             Long groupId,
             String groupTitle,
@@ -183,6 +188,36 @@ public final class AdminDtos {
 
     public record UpdateBotRequest(
             @NotNull PersonaTemplate personaTemplate
+    ) {
+    }
+
+    public record UpdatePersonaConfigRequest(
+            uz.shantajchi.admin.bots.CommunicationStyle communicationStyle,
+            String businessName,
+            String businessDescription,
+            String escalationContact,
+            String customInstructions
+    ) {
+    }
+
+    public record KnowledgeItemDto(
+            Long id,
+            String category,
+            String itemKey,
+            String itemValue
+    ) {
+    }
+
+    public record StyleOptionDto(
+            String value,
+            String displayName
+    ) {
+    }
+
+    public record UpsertKnowledgeItemRequest(
+            @NotNull uz.shantajchi.admin.bots.BotKnowledgeItem.KnowledgeCategory category,
+            @NotBlank String itemKey,
+            @NotBlank String itemValue
     ) {
     }
 
