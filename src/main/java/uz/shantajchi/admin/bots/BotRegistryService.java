@@ -90,6 +90,8 @@ public class BotRegistryService {
 
         String encToken = encryption.encrypt(plainToken);
 
+        // Look up any existing row by username (stable key — encToken changes every encryption call
+        // due to random IV in AES-256-GCM, so it cannot be used for dedup lookups)
         Optional<RegisteredBot> existing = botRepo.findByBotUsername(identity.username());
         if (existing.isPresent()) {
             RegisteredBot bot = existing.get();
@@ -362,6 +364,7 @@ public class BotRegistryService {
                 bot.getBotName(),
                 groupId,
                 bot.getPersonaTemplate(),
+                bot.getCommunicationStyle(),
                 bot.getPersonality(),
                 getClient(bot.getId())
         );
