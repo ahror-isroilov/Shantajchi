@@ -108,7 +108,9 @@ public class TelegramUpdateListener {
             return;
         }
 
-        if (!groupService.isActiveGroup(chatId)) {
+        // White-label bots are not registered in the groups table — skip that check.
+        // Main bot uses the groups table to verify the group is active.
+        if (!ctx.isWhiteLabel() && !groupService.isActiveGroup(chatId)) {
             log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
         }
@@ -175,8 +177,15 @@ public class TelegramUpdateListener {
             return;
         }
 
-        if (isReplyToBot(msg)) {
+        if (isReplyToBot(msg, ctx)) {
             botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        // Message mentions or replies to a different bot — don't respond directly,
+        // just let it flow into DecisionEngine as normal conversation context.
+        if (isAddressedToOtherBot(msg, ctx)) {
+            decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
             return;
         }
 
@@ -268,7 +277,39 @@ public class TelegramUpdateListener {
     private boolean isAddressedToBot(Message msg, BotContext ctx) {
         return isDirectMention(msg.getText(), ctx)
                 || isDirectMention(msg.getCaption(), ctx)
-                || isReplyToBot(msg);
+                || isReplyToBot(msg, ctx);
+    }
+
+    private boolean isAddressedToOtherBot(Message msg, BotContext ctx) {
+        String myUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+        // Text mentions a @bot that isn't us
+        if (msg.hasText()) {
+            String text = msg.getText();
+            int atIndex = text.indexOf('@');
+            while (atIndex >= 0) {
+                int end = atIndex + 1;
+                while (end < text.length() && (Character.isLetterOrDigit(text.charAt(end))
+                        || text.charAt(end) == '_')) {
+                    end++;
+                }
+                String mentioned = text.substring(atIndex + 1, end);
+                if (!mentioned.isEmpty() && !mentioned.equalsIgnoreCase(myUsername)) {
+                    return true;
+                }
+                atIndex = text.indexOf('@', end);
+            }
+        }
+        // Reply to a different bot's message
+        if (msg.isReply() && msg.getReplyToMessage() != null) {
+            var from = msg.getReplyToMessage().getFrom();
+            if (from != null && Boolean.TRUE.equals(from.getIsBot())) {
+                String repliedUsername = from.getUserName();
+                if (repliedUsername != null && !repliedUsername.equalsIgnoreCase(myUsername)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isDirectMention(String text, BotContext ctx) {
@@ -277,11 +318,15 @@ public class TelegramUpdateListener {
         return text.contains("@" + username);
     }
 
-    private boolean isReplyToBot(Message msg) {
-        return msg.isReply()
-                && msg.getReplyToMessage() != null
-                && msg.getReplyToMessage().getFrom() != null
-                && msg.getReplyToMessage().getFrom().getIsBot();
+    private boolean isReplyToBot(Message msg, BotContext ctx) {
+        if (!msg.isReply()) return false;
+        Message replied = msg.getReplyToMessage();
+        if (replied == null || replied.getFrom() == null) return false;
+        if (!Boolean.TRUE.equals(replied.getFrom().getIsBot())) return false;
+        String repliedUsername = replied.getFrom().getUserName();
+        if (repliedUsername == null) return false;
+        String expectedUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+        return repliedUsername.equalsIgnoreCase(expectedUsername);
     }
 
     private String resolveReplyToName(Message msg) {

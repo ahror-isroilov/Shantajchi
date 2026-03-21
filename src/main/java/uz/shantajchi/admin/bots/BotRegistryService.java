@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updates.DeleteWebhook;
 import org.telegram.telegrambots.meta.api.methods.updates.GetWebhookInfo;
 import org.telegram.telegrambots.meta.api.methods.updates.SetWebhook;
@@ -30,6 +31,7 @@ public class BotRegistryService {
     private final RegisteredBotRepository botRepo;
     private final TokenEncryptionService encryption;
     private final OnboardingVerifierService verifier;
+    private final TelegramClient mainTelegramClient;
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -38,10 +40,12 @@ public class BotRegistryService {
 
     public BotRegistryService(RegisteredBotRepository botRepo,
                               TokenEncryptionService encryption,
-                              OnboardingVerifierService verifier) {
+                              OnboardingVerifierService verifier,
+                              TelegramClient mainTelegramClient) {
         this.botRepo = botRepo;
         this.encryption = encryption;
         this.verifier = verifier;
+        this.mainTelegramClient = mainTelegramClient;
     }
 
     @PostConstruct
@@ -63,7 +67,10 @@ public class BotRegistryService {
         return botRepo.findByWebhookSecret(webhookSecret)
                 .filter(RegisteredBot::isActive)
                 .filter(bot -> {
+                    // Bot not yet assigned to any group — allow through so
+                    // my_chat_member can assign it
                     if (!bot.isAssigned()) return true;
+                    // Bot assigned — only accept updates from its group
                     return groupId.equals(bot.getGroupId());
                 })
                 .map(bot -> toBotContext(bot, groupId));
@@ -109,6 +116,17 @@ public class BotRegistryService {
 
         log.info("[BotRegistry] Registered @{} (id={}) persona={} for ownerId={}",
                 identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId);
+
+        if (ownerId != null) {
+            String msg = "✅ *Bot registered successfully*\n\n"
+                    + "Bot: @" + bot.getBotUsername() + "\n"
+                    + "Name: " + bot.getBotName() + "\n"
+                    + "Persona: " + bot.getPersonaTemplate().name() + "\n\n"
+                    + "Now add @" + bot.getBotUsername() + " to your group as an administrator "
+                    + "and it will activate automatically.";
+            sendDm(ownerId, msg);
+        }
+
         return bot;
     }
 
@@ -182,6 +200,10 @@ public class BotRegistryService {
 
         log.info("[BotRegistry] Auto-assigned group={} '{}' to bot={} status={}",
                 groupId, groupTitle, botId, bot.getOnboardingStatus());
+
+        RegisteredBot finalBot = bot;
+        sendDm(bot.getOwnerId(), buildAssignmentDm(finalBot));
+
         return bot;
     }
 
@@ -189,9 +211,20 @@ public class BotRegistryService {
     public RegisteredBot handleBotRemovedFromGroup(Long botId) {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
+
+        String removedFrom = bot.getGroupTitle() != null ? bot.getGroupTitle()
+                : String.valueOf(bot.getGroupId());
+
         bot.unassignGroup();
         bot = botRepo.save(bot);
+
         log.info("[BotRegistry] Auto-unassigned group from bot={}", botId);
+
+        sendDm(bot.getOwnerId(),
+                "⚠️ *Bot removed from group*\n\n"
+                        + "@" + bot.getBotUsername() + " was removed from *" + removedFrom + "*.\n"
+                        + "Add it to a new group whenever you're ready — it will activate automatically.");
+
         return bot;
     }
 
@@ -223,6 +256,49 @@ public class BotRegistryService {
         String plainToken = encryption.decrypt(bot.getBotTokenEnc());
         log.debug("[BotRegistry] Created TelegramClient for bot id={} @{}", botId, bot.getBotUsername());
         return new OkHttpTelegramClient(plainToken);
+    }
+
+    private void sendDm(Long ownerId, String text) {
+        if (ownerId == null) return;
+        Thread.ofVirtual().start(() -> {
+            try {
+                mainTelegramClient.execute(SendMessage.builder()
+                        .chatId(ownerId)
+                        .text(text)
+                        .parseMode("Markdown")
+                        .build());
+            } catch (Exception e) {
+                log.warn("[BotRegistry] Failed to send DM to ownerId={}: {}", ownerId, e.getMessage());
+            }
+        });
+    }
+
+    private String buildAssignmentDm(RegisteredBot bot) {
+        String group = bot.getGroupTitle() != null ? bot.getGroupTitle()
+                : String.valueOf(bot.getGroupId());
+
+        return switch (bot.getOnboardingStatus()) {
+            case "healthy" ->
+                    "✅ *Bot activated*\n\n"
+                            + "@" + bot.getBotUsername() + " is now live in *" + group + "*.\n"
+                            + "It is receiving all messages and ready to respond.";
+            case "warning" ->
+                    "⚠️ *Bot added but needs attention*\n\n"
+                            + "@" + bot.getBotUsername() + " was added to *" + group + "* "
+                            + "but is not an administrator.\n\n"
+                            + "It may miss messages with privacy mode enabled. "
+                            + "Make it an admin to ensure it works correctly.\n\n"
+                            + bot.getOnboardingNotes();
+            case "blocked" ->
+                    "❌ *Bot could not be verified*\n\n"
+                            + "@" + bot.getBotUsername() + " was added to *" + group + "* "
+                            + "but verification failed.\n\n"
+                            + bot.getOnboardingNotes();
+            default ->
+                    "🔄 *Bot added to group*\n\n"
+                            + "@" + bot.getBotUsername() + " was added to *" + group + "*. "
+                            + "Verification is in progress.";
+        };
     }
 
     private RegisteredBot runVerification(RegisteredBot bot) {
