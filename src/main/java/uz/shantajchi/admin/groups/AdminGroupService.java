@@ -55,7 +55,8 @@ public class AdminGroupService {
                 return new GroupSummaryDto(
                         dto.groupId(), dto.title(), dto.active(), dto.memberCount(),
                         defaultMood.getMood(), defaultMood.getEnergy(),
-                        dto.activeDirectives(), dto.lastActiveAt()
+                        dto.activeDirectives(), dto.lastActiveAt(),
+                        dto.onboardingStatus(), dto.onboardingNotes(), dto.lastVerifiedAt()
                 );
             }
             return dto;
@@ -261,7 +262,10 @@ public class AdminGroupService {
                 mood.getMood(),
                 mood.getEnergy(),
                 activeDirectives,
-                group.getLastActiveAt()
+                group.getLastActiveAt(),
+                group.getOnboardingStatus(),
+                group.getOnboardingNotes(),
+                group.getLastVerifiedAt()
         );
     }
 
