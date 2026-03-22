@@ -10,6 +10,9 @@ public record GroupSummaryDto(
         String currentMood,
         long energy,
         long activeDirectives,
-        OffsetDateTime lastActiveAt
+        OffsetDateTime lastActiveAt,
+        String onboardingStatus,
+        String onboardingNotes,
+        OffsetDateTime lastVerifiedAt
 ) {
 }

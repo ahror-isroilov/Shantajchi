@@ -33,7 +33,10 @@ public final class AdminDtos {
             String currentMood,
             int energy,
             int activeDirectives,
-            OffsetDateTime lastActiveAt
+            OffsetDateTime lastActiveAt,
+            String onboardingStatus,
+            String onboardingNotes,
+            OffsetDateTime lastVerifiedAt
     ) {
     }
 
@@ -45,6 +48,9 @@ public final class AdminDtos {
             boolean active,
             OffsetDateTime addedAt,
             OffsetDateTime lastActiveAt,
+            String onboardingStatus,
+            String onboardingNotes,
+            OffsetDateTime lastVerifiedAt,
             GroupConfigDto config,
             BotMoodDto mood
     ) {

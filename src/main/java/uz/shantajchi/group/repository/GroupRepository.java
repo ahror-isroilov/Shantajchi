@@ -44,13 +44,17 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
                     COUNT(DISTINCT od),
-                    g.lastActiveAt
+                    g.lastActiveAt,
+                    g.onboardingStatus,
+                    g.onboardingNotes,
+                    g.lastVerifiedAt
                 )
                 FROM Group g
                 LEFT JOIN BotMood bm ON bm.groupId = g.groupId
                 LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
-                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy, g.lastActiveAt
+                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                         g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
             """)
     Page<GroupSummaryDto> findAllGroupSummaries(@Param("now") OffsetDateTime now, Pageable pageable);
 
@@ -60,14 +64,18 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                     COUNT(DISTINCT mp),
                     bm.mood, bm.energy,
                     COUNT(DISTINCT od),
-                    g.lastActiveAt
+                    g.lastActiveAt,
+                    g.onboardingStatus,
+                    g.onboardingNotes,
+                    g.lastVerifiedAt
                 )
                 FROM Group g
                 LEFT JOIN BotMood bm ON bm.groupId = g.groupId
                 LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
                 WHERE g.ownerId = :ownerId
-                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy, g.lastActiveAt
+                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                         g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
             """)
     Page<GroupSummaryDto> findGroupSummariesByOwnerId(
             @Param("ownerId") Long ownerId,

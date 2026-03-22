@@ -83,6 +83,9 @@ public class AdminGroupService {
                 group.getActive(),
                 group.getAddedAt(),
                 group.getLastActiveAt(),
+                group.getOnboardingStatus(),
+                group.getOnboardingNotes(),
+                group.getLastVerifiedAt(),
                 toConfigDto(config),
                 toMoodDto(mood)
         );
