@@ -68,6 +68,17 @@ public final class AdminDtos {
     public record UpdateGroupStatusRequest(@NotNull Boolean active) {
     }
 
+    public record GroupVerifyResponse(
+            Long groupId,
+            String groupTitle,
+            String status,
+            String notes,
+            List<String> fixStepsA,
+            List<String> fixStepsB,
+            OffsetDateTime checkedAt
+    ) {
+    }
+
     public record BotMoodDto(
             String mood,
             int energy,

@@ -9,6 +9,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
+import uz.shantajchi.admin.bots.OnboardingVerifierService.OnboardingResult;
 import uz.shantajchi.admin.dto.AdminDtos;
 import uz.shantajchi.admin.dto.GroupSummaryDto;
 import uz.shantajchi.bot.BotMood;
@@ -18,6 +19,7 @@ import uz.shantajchi.bot.repository.MemberProfileRepository;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
 import uz.shantajchi.group.Group;
 import uz.shantajchi.group.GroupConfig;
+import uz.shantajchi.group.GroupService;
 import uz.shantajchi.group.repository.GroupConfigRepository;
 import uz.shantajchi.group.repository.GroupRepository;
 
@@ -36,6 +38,7 @@ public class AdminGroupService {
     private final BotMoodRepository botMoodRepository;
     private final OwnerDirectiveRepository ownerDirectiveRepository;
     private final MemberProfileRepository memberProfileRepository;
+    private final GroupService groupService;
 
     @Transactional(readOnly = true)
     public Page<GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
@@ -90,11 +93,64 @@ public class AdminGroupService {
         Group group = requireGroup(groupId);
         assertAccess(principal, group);
 
-        group.setActive(active);
-        groupRepository.save(group);
+        if (!active) {
+            group.setActive(false);
+            groupRepository.save(group);
+            log.info("[AdminGroup] group={} deactivated by={}", groupId, principal.getUsername());
+            return toSummary(group);
+        }
 
-        log.info("[AdminGroup] group={} active={} by={}", groupId, active, principal.getUsername());
+        // Activating — verify the bot is actually in the group before enabling
+        OnboardingResult result = groupService.verifyGroupHealth(groupId);
+        group = requireGroup(groupId); // reload after verification updated it
+
+        if ("blocked".equals(result.status())) {
+            throw new IllegalStateException(
+                    "Cannot reactivate: bot is not in this group. " +
+                            "Add @shantajorbot to the group first, then reactivate. " +
+                            "Details: " + result.buildNotes());
+        }
+
+        log.info("[AdminGroup] group={} activated status={} by={}",
+                groupId, result.status(), principal.getUsername());
         return toSummary(group);
+    }
+
+    @Transactional
+    public AdminDtos.GroupVerifyResponse verifyGroup(Long groupId, AdminUserDetails principal) {
+        Group group = requireGroup(groupId);
+        assertAccess(principal, group);
+
+        OnboardingResult result = groupService.verifyGroupHealth(groupId);
+        group = requireGroup(groupId); // reload
+
+        List<String> fixStepsA = "blocked".equals(result.status()) || "warning".equals(result.status())
+                ? List.of(
+                "Open your Telegram group",
+                "Tap the group name → Edit → Administrators",
+                "Tap 'Add Administrator' and search for @shantajorbot",
+                "Enable at least 'Read Messages' permission",
+                "Tap Save, then click Re-check")
+                : List.of();
+
+        List<String> fixStepsB = "warning".equals(result.status())
+                ? List.of(
+                "Open Telegram and message @BotFather",
+                "Send: /mybots → Select @shantajorbot",
+                "Tap 'Bot Settings' → 'Group Privacy' → 'Turn off'",
+                "Remove @shantajorbot from the group and re-add it",
+                "Click Re-check to confirm")
+                : List.of();
+
+        return new AdminDtos.GroupVerifyResponse(
+                groupId,
+                group.getTitle(),
+                result.status(),
+                result.buildNotes(),
+                fixStepsA,
+                fixStepsB,
+                group.getLastVerifiedAt()
+        );
     }
 
     @Transactional(readOnly = true)

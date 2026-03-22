@@ -4,10 +4,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.telegram.telegrambots.meta.api.methods.GetMe;
 import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChatAdministrators;
+import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.shantajchi.admin.bots.OnboardingVerifierService;
+import uz.shantajchi.admin.bots.OnboardingVerifierService.OnboardingResult;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.group.repository.GroupConfigRepository;
@@ -26,64 +30,78 @@ public class GroupService {
     private final GroupConfigRepository groupConfigRepository;
     private final BotMoodRepository botMoodRepository;
     private final TelegramClient telegramClient;
+    private final OnboardingVerifierService verifier;
 
     @Transactional
     public void onBotAdded(Chat chat, Long addedBy) {
         Long groupId = chat.getId();
         String title = chat.getTitle();
-
         Long ownerId = resolveGroupCreator(groupId, addedBy);
 
         Optional<Group> existing = groupRepository.findByGroupId(groupId);
 
+        Group group;
         if (existing.isPresent()) {
-            Group group = existing.get();
-            group.setActive(false);
+            group = existing.get();
+            group.setActive(true);
             group.setTitle(title);
-            group.setOwnerId(ownerId); // update owner in case it changed
+            group.setOwnerId(ownerId);
             group.setLastActiveAt(OffsetDateTime.now());
+            group.setOnboardingStatus("pending");
+            group.setOnboardingNotes(null);
             groupRepository.saveAndFlush(group);
             log.info("[GroupService] Reactivated group {} ({}) owner={}", groupId, title, ownerId);
-            return;
+        } else {
+            group = Group.builder()
+                    .groupId(groupId)
+                    .ownerId(ownerId)
+                    .title(title)
+                    .language("uz")
+                    .active(true)
+                    .onboardingStatus("pending")
+                    .addedAt(OffsetDateTime.now())
+                    .lastActiveAt(OffsetDateTime.now())
+                    .build();
+            groupRepository.saveAndFlush(group);
+
+            GroupConfig config = GroupConfig.builder()
+                    .group(group)
+                    .botName("Shantajchi")
+                    .baseMood("neutral")
+                    .responseRate((short) 50)
+                    .build();
+            groupConfigRepository.saveAndFlush(config);
+
+            BotMood mood = BotMood.builder()
+                    .groupId(groupId)
+                    .mood("neutral")
+                    .energy((short) 60)
+                    .reason("Just joined the group.")
+                    .build();
+            botMoodRepository.save(mood);
+
+            log.info("[GroupService] Registered new group {} ({}) owner={}", groupId, title, ownerId);
         }
 
-        Group group = Group.builder()
-                .groupId(groupId)
-                .ownerId(ownerId)
-                .title(title)
-                .language("uz")
-                .active(false)
-                .addedAt(OffsetDateTime.now())
-                .lastActiveAt(OffsetDateTime.now())
-                .build();
-        groupRepository.saveAndFlush(group);
-
-        GroupConfig config = GroupConfig.builder()
-                .group(group)
-                .botName("Shantajchi")
-                .baseMood("neutral")
-                .responseRate((short) 50)
-                .build();
-        groupConfigRepository.saveAndFlush(config);
-
-        BotMood mood = BotMood.builder()
-                .groupId(groupId)
-                .mood("neutral")
-                .energy((short) 60)
-                .reason("Just joined the group.")
-                .build();
-        botMoodRepository.save(mood);
-
-        log.info("[GroupService] Registered new group {} ({}) owner={}", groupId, title, ownerId);
+        runVerification(group);
     }
 
     @Transactional
     public void onBotRemoved(Long groupId) {
         groupRepository.findByGroupId(groupId).ifPresent(group -> {
             group.setActive(false);
+            group.setOnboardingStatus("blocked");
+            group.setOnboardingNotes("Bot was removed from the group.");
             groupRepository.saveAndFlush(group);
             log.info("[GroupService] Deactivated group {}", groupId);
         });
+    }
+
+    @Transactional
+    public OnboardingResult verifyGroupHealth(Long groupId) {
+        Group group = groupRepository.findByGroupId(groupId)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Group not found: " + groupId));
+        return runVerification(group);
     }
 
     @Transactional(readOnly = true)
@@ -112,11 +130,29 @@ public class GroupService {
                 .toList();
     }
 
-    /**
-     * Calls getChatAdministrators and returns the user ID of the member
-     * with status="creator". Falls back to addedBy if the API call fails
-     * (e.g. bot isn't admin yet, or it's a private group with hidden admins).
-     */
+    private OnboardingResult runVerification(Group group) {
+        try {
+            User me = telegramClient.execute(new GetMe());
+            OnboardingResult result = verifier.verify(telegramClient, group.getGroupId(), me.getId());
+            group.setOnboardingStatus(result.status());
+            group.setOnboardingNotes(result.buildNotes());
+            group.setLastVerifiedAt(OffsetDateTime.now());
+            if (result.isHealthy() || "warning".equals(result.status())) {
+                group.setActive(true);
+            }
+            groupRepository.saveAndFlush(group);
+            log.info("[GroupService] Verified group={} status={}", group.getGroupId(), result.status());
+            return result;
+        } catch (Exception e) {
+            log.warn("[GroupService] Verification failed for group={}: {}", group.getGroupId(), e.getMessage());
+            group.setOnboardingStatus("blocked");
+            group.setOnboardingNotes("Verification failed: " + e.getMessage());
+            group.setLastVerifiedAt(OffsetDateTime.now());
+            groupRepository.saveAndFlush(group);
+            return OnboardingResult.blocked(group.getTitle(), List.of("Verification failed: " + e.getMessage()));
+        }
+    }
+
     private Long resolveGroupCreator(Long groupId, Long fallback) {
         try {
             List<ChatMember> admins = telegramClient.execute(

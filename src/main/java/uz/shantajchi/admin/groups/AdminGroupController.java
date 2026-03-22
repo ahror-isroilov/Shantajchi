@@ -44,9 +44,16 @@ public class AdminGroupController {
 
     @PatchMapping("/{groupId}/status")
     public ResponseEntity<GroupSummaryDto> setStatus(@PathVariable Long groupId,
-                                                               @Valid @RequestBody AdminDtos.UpdateGroupStatusRequest request,
-                                                               @AuthenticationPrincipal AdminUserDetails principal) {
+                                                     @Valid @RequestBody AdminDtos.UpdateGroupStatusRequest request,
+                                                     @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.setStatus(groupId, request.active(), principal));
+    }
+
+    @PostMapping("/{groupId}/verify")
+    public ResponseEntity<AdminDtos.GroupVerifyResponse> verifyGroup(
+            @PathVariable Long groupId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(groupService.verifyGroup(groupId, principal));
     }
 
 
