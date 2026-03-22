@@ -424,7 +424,16 @@ public class BotRegistryService {
     private void registerWebhook(TelegramClient client, String secret, String username) {
         String webhookUrl = baseUrl + "/webhook/" + secret;
         try {
-            client.execute(SetWebhook.builder().url(webhookUrl).maxConnections(40).build());
+            client.execute(SetWebhook.builder()
+                    .url(webhookUrl)
+                    .maxConnections(40)
+                    .allowedUpdates(List.of(
+                            "message",
+                            "callback_query",
+                            "my_chat_member",
+                            "chat_member"
+                    ))
+                    .build());
             log.info("[BotRegistry] Webhook set for @{}: {}", username, webhookUrl);
         } catch (Exception e) {
             throw new RuntimeException(

@@ -99,6 +99,17 @@ public class TelegramUpdateListener {
         Message msg = update.getMessage();
         if (msg == null) return;
 
+        // Automatic forwards are channel posts mirrored to a linked discussion group.
+        // They come from user id=777000 (Telegram system), not from real users.
+        // Push to context buffer so the bot is aware of channel content, but never respond.
+        if (Boolean.TRUE.equals(msg.getIsAutomaticForward())) {
+            if (msg.hasText()) {
+                String chatIdStr = String.valueOf(msg.getChatId());
+                contextBuffer.push(chatIdStr, "[Channel post]", msg.getText(), null);
+            }
+            return;
+        }
+
         Long chatId = msg.getChatId();
 
         if (chatId > 0) {
@@ -282,6 +293,12 @@ public class TelegramUpdateListener {
 
     private boolean isAddressedToOtherBot(Message msg, BotContext ctx) {
         String myUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+
+        // If the message directly mentions us, it's addressed to us — not to another bot.
+        // This handles the channel-linked discussion group case where the reply_to_message
+        // is a channel post whose sender appears as a bot (GroupAnonymousBot / Channel_Bot).
+        if (msg.hasText() && msg.getText().contains("@" + myUsername)) return false;
+
         // Text mentions a @bot that isn't us
         if (msg.hasText()) {
             String text = msg.getText();
@@ -299,12 +316,18 @@ public class TelegramUpdateListener {
                 atIndex = text.indexOf('@', end);
             }
         }
-        // Reply to a different bot's message
+
+        // Reply to a different bot's message — but ignore channel-post bots
+        // (GroupAnonymousBot, Channel_Bot) since those are just Telegram's mechanism
+        // for representing channel posts in linked discussion groups.
         if (msg.isReply() && msg.getReplyToMessage() != null) {
             var from = msg.getReplyToMessage().getFrom();
             if (from != null && Boolean.TRUE.equals(from.getIsBot())) {
                 String repliedUsername = from.getUserName();
-                if (repliedUsername != null && !repliedUsername.equalsIgnoreCase(myUsername)) {
+                if (repliedUsername != null
+                        && !repliedUsername.equalsIgnoreCase(myUsername)
+                        && !repliedUsername.equalsIgnoreCase("GroupAnonymousBot")
+                        && !repliedUsername.equalsIgnoreCase("Channel_Bot")) {
                     return true;
                 }
             }
