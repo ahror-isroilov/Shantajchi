@@ -128,7 +128,7 @@ public class AdminGroupService {
         OnboardingResult result = groupService.verifyGroupHealth(groupId);
         group = requireGroup(groupId); // reload
 
-        List<String> fixStepsA = "blocked".equals(result.status()) || "warning".equals(result.status())
+        List<String> fixSteps = "blocked".equals(result.status()) || "warning".equals(result.status())
                 ? List.of(
                 "Open your Telegram group",
                 "Tap the group name → Edit → Administrators",
@@ -137,22 +137,12 @@ public class AdminGroupService {
                 "Tap Save, then click Re-check")
                 : List.of();
 
-        List<String> fixStepsB = "warning".equals(result.status())
-                ? List.of(
-                "Open Telegram and message @BotFather",
-                "Send: /mybots → Select @shantajorbot",
-                "Tap 'Bot Settings' → 'Group Privacy' → 'Turn off'",
-                "Remove @shantajorbot from the group and re-add it",
-                "Click Re-check to confirm")
-                : List.of();
-
         return new AdminDtos.GroupVerifyResponse(
                 groupId,
                 group.getTitle(),
                 result.status(),
                 result.buildNotes(),
-                fixStepsA,
-                fixStepsB,
+                fixSteps,
                 group.getLastVerifiedAt()
         );
     }

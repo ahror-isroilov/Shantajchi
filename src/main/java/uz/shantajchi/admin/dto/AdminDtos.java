@@ -79,8 +79,7 @@ public final class AdminDtos {
             String groupTitle,
             String status,
             String notes,
-            List<String> fixStepsA,
-            List<String> fixStepsB,
+            List<String> fixSteps,
             OffsetDateTime checkedAt
     ) {
     }
@@ -190,8 +189,7 @@ public final class AdminDtos {
             boolean groupActive,
             String onboardingStatus,
             String onboardingNotes,
-            List<String> fixStepsA,
-            List<String> fixStepsB,
+            List<String> fixSteps,
             OffsetDateTime lastVerifiedAt,
             OffsetDateTime registeredAt
     ) {
@@ -263,8 +261,7 @@ public final class AdminDtos {
             String groupTitle,
             String status,
             String notes,
-            List<String> fixStepsA,
-            List<String> fixStepsB,
+            List<String> fixSteps,
             OffsetDateTime checkedAt
     ) {
     }

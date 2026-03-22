@@ -6,9 +6,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
-import uz.shantajchi.admin.bots.BotKnowledgeItem;
-import uz.shantajchi.admin.bots.CommunicationStyle;
-import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.admin.dto.AdminDtos.*;
 
 import java.util.List;
@@ -21,9 +18,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminBotService {
 
-    private final BotRegistryService      registry;
+    private final BotRegistryService registry;
     private final RegisteredBotRepository botRepo;
-    private final BotKnowledgeService     knowledgeService;
+    private final BotKnowledgeService knowledgeService;
 
     // ── List
 
@@ -157,9 +154,6 @@ public class AdminBotService {
                 bot.getBotUsername(),
                 bot.getBotName(),
                 List.of(
-                        "Open Telegram and message @BotFather",
-                        "Send /mybots and select @" + bot.getBotUsername(),
-                        "Tap 'Bot Settings' → 'Group Privacy' → 'Turn off' — this is required for the bot to read messages in your group",
                         "Open Telegram and go to your linked discussion group",
                         "Tap the group name → Edit → Administrators",
                         "Tap 'Add Administrator' and search for @" + bot.getBotUsername(),
@@ -180,15 +174,14 @@ public class AdminBotService {
                 bot.getGroupTitle(),
                 bot.getOnboardingStatus(),
                 bot.getOnboardingNotes(),
-                buildFixStepsA(bot),
-                buildFixStepsB(bot),
+                buildFixSteps(bot),
                 bot.getLastVerifiedAt()
         );
     }
 
     // ── Fix instructions
 
-    private List<String> buildFixStepsA(RegisteredBot bot) {
+    private List<String> buildFixSteps(RegisteredBot bot) {
         if (bot.isHealthy() || bot.isPending()) return List.of();
         return List.of(
                 "Open your Telegram group",
@@ -196,21 +189,6 @@ public class AdminBotService {
                 "Tap 'Add Administrator' and search for @" + bot.getBotUsername(),
                 "Enable at least 'Read Messages' permission",
                 "Tap Save",
-                "Click 'Re-check' below to confirm"
-        );
-    }
-
-    private List<String> buildFixStepsB(RegisteredBot bot) {
-        if (bot.isHealthy() || bot.isPending()) return List.of();
-        return List.of(
-                "Open Telegram and message @BotFather",
-                "Send: /mybots",
-                "Select @" + bot.getBotUsername(),
-                "Tap 'Bot Settings'",
-                "Tap 'Group Privacy'",
-                "Tap 'Turn off'",
-                "Remove @" + bot.getBotUsername() + " from your group",
-                "Re-add the bot to the group",
                 "Click 'Re-check' below to confirm"
         );
     }
@@ -248,8 +226,7 @@ public class AdminBotService {
                 bot.isGroupActive(),
                 bot.getOnboardingStatus(),
                 bot.getOnboardingNotes(),
-                buildFixStepsA(bot),
-                buildFixStepsB(bot),
+                buildFixSteps(bot),
                 bot.getLastVerifiedAt(),
                 bot.getRegisteredAt()
         );
