@@ -157,7 +157,10 @@ public class AdminBotService {
                 bot.getBotUsername(),
                 bot.getBotName(),
                 List.of(
-                        "Open Telegram and go to your group",
+                        "Open Telegram and message @BotFather",
+                        "Send /mybots and select @" + bot.getBotUsername(),
+                        "Tap 'Bot Settings' → 'Group Privacy' → 'Turn off' — this is required for the bot to read messages in your group",
+                        "Open Telegram and go to your linked discussion group",
                         "Tap the group name → Edit → Administrators",
                         "Tap 'Add Administrator' and search for @" + bot.getBotUsername(),
                         "Enable at minimum: 'Read Messages' and 'Send Messages'",
