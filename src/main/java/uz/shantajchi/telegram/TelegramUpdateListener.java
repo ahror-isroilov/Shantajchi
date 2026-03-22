@@ -364,23 +364,27 @@ public class TelegramUpdateListener {
 
     private void touchActivity(Long chatId, String chatIdStr, Long userId,
                                String sender, String username, BotContext ctx) {
-        if (ctx != null && ctx.isWhiteLabel()) {
+        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
+
+        if (isWhiteLabel) {
             botRegistryService.touchGroupActive(ctx.registeredBotId());
         } else {
             groupService.touchLastActive(chatId);
         }
+
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
                 String.valueOf(Instant.now().getEpochSecond())
         );
-        if (userId != null) {
-            memberKnowledgeService.upsertMember(
-                    chatId, userId, sender, username, null, null, null, null, null);
-        }
-        if (ctx == null || !ctx.isWhiteLabel()) {
+
+        if (!isWhiteLabel) {
+            if (userId != null) {
+                memberKnowledgeService.upsertMember(
+                        chatId, userId, sender, username, null, null, null, null, null);
+            }
             moodUpdateService.maybeUpdate(chatId, chatIdStr);
+            knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
         }
-        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
     }
 
     private void handleMyChatMember(ChatMemberUpdated update, BotContext ctx) {
