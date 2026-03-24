@@ -23,6 +23,8 @@ spring:
     jackson:
       serialization:
         write-dates-as-timestamps: false
+    hikari:
+      maximum-pool-size: 30
 
   data:
     redis:
