@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -53,16 +54,6 @@ public class ConversationStateService {
             hot_participant — name driving energy most, or null
             bot_should_join — true only for ROAST_BATTLE (momentum>50), JOINT_LAUGH, BUILDING (momentum>65)
             join_reason — 1 sentence why, or null
-            
-            Reply ONLY with valid JSON, no markdown, no backticks:
-            {
-              "state": "...",
-              "momentum": 0-100,
-              "topic": "...",
-              "hot_participant": "name or null",
-              "bot_should_join": true or false,
-              "join_reason": "reason or null"
-            }
             """;
 
     public ConversationStateService(
@@ -129,14 +120,10 @@ public class ConversationStateService {
             GenerateContentResponse response = geminiClient.models.generateContent(
                     modelId,
                     SNAPSHOT_PROMPT + "\n\n" + prompt,
-                    GenerateContentConfig.builder().build()
+                    buildConfig()
             );
 
             String raw = response.text().strip();
-            if (raw.startsWith("```")) {
-                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
-            }
-
             JsonNode node = objectMapper.readTree(raw);
             String state = node.path("state").asText("CASUAL");
             int momentum = node.path("momentum").asInt(0);
@@ -200,6 +187,27 @@ public class ConversationStateService {
 
     private String nullIfEmpty(String s) {
         return (s == null || s.isBlank() || s.equals("null")) ? null : s;
+    }
+
+    private GenerateContentConfig buildConfig() {
+        Schema schema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "state",           Schema.builder().type("string")
+                                .enum_(java.util.List.of(
+                                        "ROAST_BATTLE","JOINT_LAUGH","DEBATE","CASUAL","DEAD","BUILDING")).build(),
+                        "momentum",        Schema.builder().type("integer").build(),
+                        "topic",           Schema.builder().type("string").build(),
+                        "hot_participant", Schema.builder().type("string").build(),
+                        "bot_should_join", Schema.builder().type("boolean").build(),
+                        "join_reason",     Schema.builder().type("string").build()
+                ))
+                .required(java.util.List.of("state","momentum","bot_should_join"))
+                .build();
+        return GenerateContentConfig.builder()
+                .responseMimeType("application/json")
+                .responseSchema(schema)
+                .build();
     }
 
 

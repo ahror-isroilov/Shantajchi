@@ -6,6 +6,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.shantajchi.admin.AdminUserDetails;
+import uz.shantajchi.admin.bots.BotKnowledgeItem;
+import uz.shantajchi.admin.bots.CommunicationStyle;
+import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.admin.dto.AdminDtos.*;
 
 import java.util.List;
@@ -18,9 +21,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminBotService {
 
-    private final BotRegistryService registry;
+    private final BotRegistryService      registry;
     private final RegisteredBotRepository botRepo;
-    private final BotKnowledgeService knowledgeService;
+    private final BotKnowledgeService     knowledgeService;
 
     // ── List
 

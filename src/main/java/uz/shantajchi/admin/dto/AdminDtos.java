@@ -274,4 +274,49 @@ public final class AdminDtos {
             int totalPages
     ) {
     }
+
+    // ── Business Insights DTOs ─────────────────────────────────────────────────
+
+    public record InsightsSummaryDto(
+            long totalInteractions,
+            long unansweredCount,
+            long pendingHandoffCount,
+            double positiveRatePct,   // 0–100
+            OffsetDateTime since
+    ) {
+    }
+
+    public record UnansweredItemDto(
+            Long id,
+            String messageText,
+            String userName,
+            String sentiment,
+            OffsetDateTime occurredAt
+    ) {
+    }
+
+    public record TopQuestionDto(
+            String messageText,
+            long count
+    ) {
+    }
+
+    public record HandoffItemDto(
+            Long id,
+            String messageText,
+            String userName,
+            Long userId,
+            String sentiment,
+            OffsetDateTime occurredAt
+    ) {
+    }
+
+    public record SentimentDayDto(
+            String date,
+            long positive,
+            long neutral,
+            long negative,
+            long frustrated
+    ) {
+    }
 }

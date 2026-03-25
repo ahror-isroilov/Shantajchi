@@ -9,6 +9,7 @@ import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.BotContext;
+import uz.shantajchi.admin.bots.BotInteractionClassifier;
 import uz.shantajchi.media.MediaDecision;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 import uz.shantajchi.service.DecisionEngine.TriggerReason;
@@ -23,6 +24,7 @@ public class BotResponseService {
     private final TelegramClient mainTelegramClient;
     private final MediaDecisionEngine mediaDecisionEngine;
     private final ChatContextBuffer contextBuffer;
+    private final BotInteractionClassifier interactionClassifier;
     private final String botName;
 
     private static final double MIMIC_PROB = 0.20;
@@ -31,11 +33,13 @@ public class BotResponseService {
                               TelegramClient telegramClient,
                               MediaDecisionEngine mediaDecisionEngine,
                               ChatContextBuffer contextBuffer,
+                              BotInteractionClassifier interactionClassifier,
                               @Value("${bot.name:Mantyor}") String botName) {
         this.geminiService = geminiService;
         this.mainTelegramClient = telegramClient;
         this.mediaDecisionEngine = mediaDecisionEngine;
         this.contextBuffer = contextBuffer;
+        this.interactionClassifier = interactionClassifier;
         this.botName = botName;
     }
 
@@ -54,6 +58,12 @@ public class BotResponseService {
         if (reply == null || reply.isBlank()) return;
 
         sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+
+        if (ctx != null && ctx.isBusinessPersona() && ctx.registeredBotId() != null
+                && text != null && !text.isBlank()) {
+            interactionClassifier.classifyAndSave(
+                    ctx.registeredBotId(), groupId, senderId, senderName, text, reply);
+        }
 
         String finalReply = reply;
         Thread.ofVirtual().start(() -> {

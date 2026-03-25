@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
@@ -59,14 +60,9 @@ public class KnowledgeUpdateService {
 
             String prompt = buildPrompt(messages);
             GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt, GenerateContentConfig.builder().build());
+                    .generateContent(modelId, prompt, buildConfig());
 
-            String raw = response.text().strip();
-            if (raw.startsWith("```")) {
-                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
-            }
-
-            JsonNode json = objectMapper.readTree(raw);
+            JsonNode json = objectMapper.readTree(response.text());
 
             int memberCount = 0;
             int loreCount   = 0;
@@ -155,32 +151,53 @@ public class KnowledgeUpdateService {
 
         sb.append("""
                 
-                Reply ONLY with valid JSON, no markdown, no backticks:
-                {
-                  "members": [
-                    {
-                      "name": "display name exactly as it appears in chat",
-                      "traits": "personality in 1 sentence, or null",
-                      "bot_attitude": "how the bot should treat them, or null",
-                      "speech_style": "how they write in 1-2 sentences, or null",
-                      "catchphrases": ["word1", "phrase2"],
-                      "joke_patterns": "type of humor in 1 sentence, or null",
-                      "characteristic_quote": "verbatim message or null"
-                    }
-                  ],
-                  "lore": [
-                    {
-                      "key": "snake_case_key",
-                      "summary": "1 sentence",
-                      "type": "INSIDE_JOKE | RECURRING_DRAMA | CATCHPHRASE | GROUP_DYNAMIC"
-                    }
-                  ]
-                }
-                
                 If nothing notable was observed: {"members": [], "lore": []}
                 """);
 
         return sb.toString();
+    }
+
+    private GenerateContentConfig buildConfig() {
+        Schema memberSchema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "name",                Schema.builder().type("string").build(),
+                        "traits",              Schema.builder().type("string").build(),
+                        "bot_attitude",        Schema.builder().type("string").build(),
+                        "speech_style",        Schema.builder().type("string").build(),
+                        "catchphrases",        Schema.builder().type("array")
+                                .items(Schema.builder().type("string").build()).build(),
+                        "joke_patterns",       Schema.builder().type("string").build(),
+                        "characteristic_quote",Schema.builder().type("string").build()
+                ))
+                .required(java.util.List.of("name"))
+                .build();
+
+        Schema loreSchema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "key",     Schema.builder().type("string").build(),
+                        "summary", Schema.builder().type("string").build(),
+                        "type",    Schema.builder().type("string")
+                                .enum_(java.util.List.of(
+                                        "INSIDE_JOKE","RECURRING_DRAMA","CATCHPHRASE","GROUP_DYNAMIC")).build()
+                ))
+                .required(java.util.List.of("key","summary","type"))
+                .build();
+
+        Schema schema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "members", Schema.builder().type("array").items(memberSchema).build(),
+                        "lore",    Schema.builder().type("array").items(loreSchema).build()
+                ))
+                .required(java.util.List.of("members","lore"))
+                .build();
+
+        return GenerateContentConfig.builder()
+                .responseMimeType("application/json")
+                .responseSchema(schema)
+                .build();
     }
 
     private String nullIfBlank(String s) {

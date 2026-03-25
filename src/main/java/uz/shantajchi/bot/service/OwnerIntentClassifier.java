@@ -3,7 +3,9 @@ package uz.shantajchi.bot.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
+import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -138,14 +140,9 @@ public class OwnerIntentClassifier {
             String fullPrompt = SYSTEM_PROMPT + "\n\nOwner message: \"" + text + "\"";
 
             GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, fullPrompt, null);
+                    .generateContent(modelId, fullPrompt, buildConfig());
 
-            String raw = response.text().strip();
-            if (raw.startsWith("```")) {
-                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
-            }
-
-            JsonNode json      = objectMapper.readTree(raw);
+            JsonNode json      = objectMapper.readTree(response.text());
             String   intentRaw = json.path("intent").asText("NONE").toUpperCase();
 
             if (intentRaw.equals("NONE")) return false;
@@ -251,5 +248,36 @@ public class OwnerIntentClassifier {
             });
         }
         return result;
+    }
+
+    private GenerateContentConfig buildConfig() {
+        Schema mediaSettingsSchema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "stickers", Schema.builder().type("boolean").build(),
+                        "gifs",     Schema.builder().type("boolean").build(),
+                        "voice",    Schema.builder().type("boolean").build()
+                ))
+                .build();
+
+        Schema schema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "intent",             Schema.builder().type("string")
+                                .enum_(java.util.List.of("ADD","REVOKE","CLEAR_ALL","MEDIA_SETTINGS","NONE")).build(),
+                        "directive",          Schema.builder().type("string").build(),
+                        "conflict_keywords",  Schema.builder().type("array")
+                                .items(Schema.builder().type("string").build()).build(),
+                        "revocation_keyword", Schema.builder().type("string").build(),
+                        "expires_in_minutes", Schema.builder().type("integer").build(),
+                        "media_settings",     mediaSettingsSchema
+                ))
+                .required(java.util.List.of("intent"))
+                .build();
+
+        return GenerateContentConfig.builder()
+                .responseMimeType("application/json")
+                .responseSchema(schema)
+                .build();
     }
 }

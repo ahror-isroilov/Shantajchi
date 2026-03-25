@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
@@ -74,14 +75,9 @@ public class MoodUpdateService {
             String prompt = buildPrompt(recentMessages, currentMood, currentEnergy);
 
             GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt, GenerateContentConfig.builder().build());
+                    .generateContent(modelId, prompt, buildConfig());
 
-            String raw = response.text().strip();
-            if (raw.startsWith("```")) {
-                raw = raw.replaceAll("```[a-z]*\\n?", "").replace("```", "").strip();
-            }
-
-            JsonNode json = objectMapper.readTree(raw);
+            JsonNode json = objectMapper.readTree(response.text());
 
             String newMood   = json.path("mood").asText(currentMood);
             int    newEnergy = json.path("energy").asInt(currentEnergy);
@@ -117,16 +113,23 @@ public class MoodUpdateService {
 
         messages.forEach(m -> sb.append(m).append("\n"));
 
-        sb.append("""
-                
-                Reply ONLY with valid JSON, no markdown, no backticks:
-                {
-                  "mood": "one of the 6 mood values",
-                  "energy": number between 0 and 100,
-                  "reason": "one short sentence explaining why"
-                }
-                """);
-
         return sb.toString();
+    }
+
+    private GenerateContentConfig buildConfig() {
+        Schema schema = Schema.builder()
+                .type("object")
+                .properties(java.util.Map.of(
+                        "mood",   Schema.builder().type("string")
+                                .enum_(java.util.List.of("neutral","amused","engaged","bored","annoyed","tired")).build(),
+                        "energy", Schema.builder().type("integer").build(),
+                        "reason", Schema.builder().type("string").build()
+                ))
+                .required(java.util.List.of("mood","energy","reason"))
+                .build();
+        return GenerateContentConfig.builder()
+                .responseMimeType("application/json")
+                .responseSchema(schema)
+                .build();
     }
 }
