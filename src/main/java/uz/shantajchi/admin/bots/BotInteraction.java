@@ -52,9 +52,24 @@ public class BotInteraction {
     @Builder.Default
     private boolean needsHandoff = false;
 
+    @Column(name = "message_id")
+    private Long messageId;
+
+    @Column(name = "group_username", length = 100)
+    private String groupUsername;
+
     @Column(name = "occurred_at", nullable = false, updatable = false)
     @Builder.Default
     private OffsetDateTime occurredAt = OffsetDateTime.now();
+
+    public String telegramLink() {
+        if (messageId == null) return null;
+        if (groupUsername != null && !groupUsername.isBlank()) {
+            return "https://t.me/" + groupUsername + "/" + messageId;
+        }
+        String chatPart = String.valueOf(groupId).replaceFirst("^-100", "");
+        return "https://t.me/c/" + chatPart + "/" + messageId;
+    }
 
     public enum Intent {
         QUESTION, COMPLAINT, BUY_INTENT, CHIT_CHAT, OTHER

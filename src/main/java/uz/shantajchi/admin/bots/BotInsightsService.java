@@ -24,6 +24,8 @@ public class BotInsightsService {
     private final BotInteractionRepository interactionRepo;
     private final RegisteredBotRepository botRepo;
 
+    // ── Summary ───────────────────────────────────────────────────────────────
+
     @Transactional(readOnly = true)
     public InsightsSummaryDto getSummary(Long botId, int days, AdminUserDetails principal) {
         requireAccess(botId, principal);
@@ -33,7 +35,7 @@ public class BotInsightsService {
         long unanswered   = interactionRepo.countUnanswered(botId, since);
         long handoff      = interactionRepo.countPendingHandoff(botId, since);
 
-        // Sentiment score - % of positive out of all classified
+        // Sentiment score — % of positive out of all classified
         List<Object[]> sentimentRows = interactionRepo.sentimentByDay(botId, since);
         long positive = 0, totalSentiment = 0;
         for (Object[] row : sentimentRows) {
@@ -60,7 +62,7 @@ public class BotInsightsService {
         List<UnansweredItemDto> content = result.getContent().stream()
                 .map(i -> new UnansweredItemDto(
                         i.getId(), i.getMessageText(), i.getUserName(),
-                        i.getSentiment().name(), i.getOccurredAt()))
+                        i.getSentiment().name(), i.telegramLink(), i.getOccurredAt()))
                 .collect(Collectors.toList());
 
         return new PageDto<>(content, result.getNumber(), result.getSize(),
@@ -99,7 +101,8 @@ public class BotInsightsService {
         List<HandoffItemDto> content = result.getContent().stream()
                 .map(i -> new HandoffItemDto(
                         i.getId(), i.getMessageText(), i.getUserName(),
-                        i.getUserId(), i.getSentiment().name(), i.getOccurredAt()))
+                        i.getUserId(), i.getSentiment().name(),
+                        i.telegramLink(), i.getOccurredAt()))
                 .collect(Collectors.toList());
 
         return new PageDto<>(content, result.getNumber(), result.getSize(),

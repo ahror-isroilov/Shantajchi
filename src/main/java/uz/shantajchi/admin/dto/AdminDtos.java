@@ -291,6 +291,7 @@ public final class AdminDtos {
             String messageText,
             String userName,
             String sentiment,
+            String messageLink,
             OffsetDateTime occurredAt
     ) {
     }
@@ -307,6 +308,7 @@ public final class AdminDtos {
             String userName,
             Long userId,
             String sentiment,
+            String messageLink,
             OffsetDateTime occurredAt
     ) {
     }

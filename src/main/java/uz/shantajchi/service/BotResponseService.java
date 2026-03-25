@@ -61,8 +61,12 @@ public class BotResponseService {
 
         if (ctx != null && ctx.isBusinessPersona() && ctx.registeredBotId() != null
                 && text != null && !text.isBlank()) {
+            Long messageId = (long) incomingMsg.getMessageId();
+            String groupUsername = incomingMsg.getChat() != null
+                    ? incomingMsg.getChat().getUserName() : null;
             interactionClassifier.classifyAndSave(
-                    ctx.registeredBotId(), groupId, senderId, senderName, text, reply);
+                    ctx.registeredBotId(), groupId, senderId, senderName,
+                    text, reply, messageId, groupUsername);
         }
 
         String finalReply = reply;

@@ -66,7 +66,8 @@ public class BotInteractionClassifier {
 
     public void classifyAndSave(Long registeredBotId, Long groupId,
                                 Long userId, String userName,
-                                String messageText, String botReply) {
+                                String messageText, String botReply,
+                                Long messageId, String groupUsername) {
         Thread.ofVirtual().start(() -> {
             try {
                 String prompt = PROMPT.formatted(
@@ -95,6 +96,8 @@ public class BotInteractionClassifier {
                         .wasAnswered(wasAnswered)
                         .confidence(confidence)
                         .needsHandoff(needsHandoff)
+                        .messageId(messageId)
+                        .groupUsername(groupUsername)
                         .build();
 
                 interactionRepo.save(interaction);
