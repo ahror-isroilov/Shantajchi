@@ -13,7 +13,6 @@ import uz.shantajchi.bot.OwnerDirective;
 import uz.shantajchi.bot.repository.OwnerDirectiveRepository;
 import uz.shantajchi.group.Group;
 import uz.shantajchi.group.repository.GroupRepository;
-import uz.shantajchi.service.MediaFilterService;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -29,7 +28,6 @@ public class OwnerDirectiveService {
     private final OwnerDirectiveRepository directiveRepository;
     private final GroupRepository groupRepository;
     private final MemberKnowledgeService memberKnowledgeService;
-    private final MediaFilterService mediaFilterService;
     private final Client geminiClient;
     private final ObjectMapper objectMapper;
     private final String modelId;
@@ -55,7 +53,6 @@ public class OwnerDirectiveService {
             OwnerDirectiveRepository directiveRepository,
             GroupRepository groupRepository,
             MemberKnowledgeService memberKnowledgeService,
-            MediaFilterService mediaFilterService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
@@ -63,7 +60,6 @@ public class OwnerDirectiveService {
         this.directiveRepository = directiveRepository;
         this.groupRepository = groupRepository;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.mediaFilterService = mediaFilterService;
         this.objectMapper = objectMapper;
         this.modelId = modelId;
         this.geminiClient = Client.builder().apiKey(apiKey).build();
@@ -99,7 +95,6 @@ public class OwnerDirectiveService {
 
         log.info("[Directives] Saved '{}' for group {} target_user={} expires={} (conflicts removed: {})",
                 directive, groupId, targetUserId, expiresAt, deactivated.size());
-        mediaFilterService.invalidate(groupId);
         return deactivated;
     }
 
@@ -121,7 +116,6 @@ public class OwnerDirectiveService {
                     log.info("[Directives] Revoked id={} group={}: {}", d.getId(), groupId, d.getDirective());
                 });
 
-        if (!revoked.isEmpty()) mediaFilterService.invalidate(groupId);
         return revoked;
     }
 
@@ -129,7 +123,6 @@ public class OwnerDirectiveService {
     public int deactivateAll(Long groupId) {
         int count = directiveRepository.deactivateAllByGroupId(groupId, OffsetDateTime.now());
         log.info("[Directives] Cleared all {} directives for group {}", count, groupId);
-        mediaFilterService.invalidate(groupId);
         return count;
     }
 
