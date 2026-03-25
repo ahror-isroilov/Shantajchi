@@ -23,8 +23,6 @@ public class BotKnowledgeService {
     private final RegisteredBotRepository botRepo;
     private final BotKnowledgeItemRepository itemRepo;
 
-    // ── Persona config ────────────────────────────────────────────────────────
-
     @Transactional
     public RegisteredBot updatePersonaConfig(Long botId, Long ownerId,
                                              CommunicationStyle communicationStyle,
@@ -40,8 +38,6 @@ public class BotKnowledgeService {
         if (customInstructions != null)  bot.setCustomInstructions(customInstructions.isBlank() ? null : customInstructions);
         return botRepo.save(bot);
     }
-
-    // ── Knowledge base CRUD ───────────────────────────────────────────────────
 
     @Transactional
     public BotKnowledgeItem upsertItem(Long botId, Long ownerId,

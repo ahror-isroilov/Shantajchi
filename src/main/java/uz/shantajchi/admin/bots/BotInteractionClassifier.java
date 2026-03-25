@@ -54,7 +54,7 @@ public class BotInteractionClassifier {
             RegisteredBotRepository botRepo,
             TelegramClient mainTelegramClient,
             ObjectMapper objectMapper,
-            @Value("${bot.gemini.lite-model-id:gemini-2.0-flash-lite}") String liteModelId
+            @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId
     ) {
         this.geminiClient = geminiClient;
         this.interactionRepo = interactionRepo;

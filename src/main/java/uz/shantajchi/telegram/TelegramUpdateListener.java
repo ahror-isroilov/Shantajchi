@@ -51,6 +51,8 @@ public class TelegramUpdateListener {
     @Value("${bot.telegram.username}")
     private String mainBotUsername;
 
+    private final String liteModelId;
+
     public TelegramUpdateListener(GroupService groupService,
                                   OwnerIntentClassifier ownerIntentClassifier,
                                   DecisionEngine decisionEngine,
@@ -65,7 +67,8 @@ public class TelegramUpdateListener {
                                   TelegramClient telegramClient,
                                   Client geminiClient,
                                   BotRegistryService botRegistryService,
-                                  @Value("${bot.telegram.username}") String mainBotUsername) {
+                                  @Value("${bot.telegram.username}") String mainBotUsername,
+                                  @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId) {
         this.groupService = groupService;
         this.ownerIntentClassifier = ownerIntentClassifier;
         this.decisionEngine = decisionEngine;
@@ -81,6 +84,7 @@ public class TelegramUpdateListener {
         this.geminiClient = geminiClient;
         this.botRegistryService = botRegistryService;
         this.mainBotUsername = mainBotUsername;
+        this.liteModelId = liteModelId;
     }
 
     public void onUpdate(Update update) {
@@ -237,7 +241,7 @@ public class TelegramUpdateListener {
                 StringBuilder accumulated = new StringBuilder();
 
                 try (var stream = geminiClient.models
-                        .generateContentStream("gemini-2.0-flash-lite", WELCOME_PROMPT, null)) {
+                        .generateContentStream(liteModelId, WELCOME_PROMPT, null)) {
 
                     for (var chunk : stream) {
                         String part = chunk.text();

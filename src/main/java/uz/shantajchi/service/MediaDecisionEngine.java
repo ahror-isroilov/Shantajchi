@@ -37,7 +37,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * For ambiguous states (CASUAL, BUILDING, DEBATE). Sends the bot's
  * own reply text + last 5 messages to a micro-prompt asking for a
  * single emotion label. Maps that label to a group + probability roll.
- * Uses gemini-2.0-flash-lite — cheapest model, one-word output.
+ * Uses the lite model — cheapest model, one-word output.
  * <p>
  * Callers:
  * BotResponseService.generateAndSend()   — proactive path, receives state
