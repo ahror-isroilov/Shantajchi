@@ -21,7 +21,9 @@ public final class AdminDtos {
             int activeDirectives,
             int registeredBots,
             int assignedBots,
-            Map<String, Long> moodDistribution
+            Map<String, Long> moodDistribution,
+            String plan,
+            PlanLimitsDto planLimits
     ) {
     }
 
@@ -314,11 +316,51 @@ public final class AdminDtos {
     }
 
     public record SentimentDayDto(
-            String date,
+            String date,          // ISO date e.g. "2025-03-22"
             long positive,
             long neutral,
             long negative,
             long frustrated
+    ) {
+    }
+
+    // ── Locale & Subscription DTOs ────────────────────────────────────────────
+
+    public record UpdateLocaleRequest(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp = "uz|ru",
+                    message = "locale must be 'uz' or 'ru'")
+            String locale
+    ) {
+    }
+
+    public record SubscriptionDto(
+            Long id,
+            String plan,
+            String status,
+            OffsetDateTime startedAt,
+            OffsetDateTime expiresAt,
+            String notes,
+            PlanLimitsDto limits
+    ) {
+    }
+
+    public record PlanLimitsDto(
+            int maxGroups,
+            int maxBots,
+            int responseRateCap,
+            boolean canUseDirectives,
+            boolean canUsePersonaTypes,
+            boolean canUseCustomPersona,
+            boolean canUseBotAnalytics
+    ) {
+    }
+
+    public record AssignPlanRequest(
+            @jakarta.validation.constraints.NotNull
+            uz.shantajchi.admin.subscription.SubscriptionPlan plan,
+            OffsetDateTime expiresAt,
+            String notes
     ) {
     }
 }

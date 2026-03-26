@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import uz.shantajchi.admin.subscription.PlanLimitException;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -45,6 +46,19 @@ public class GlobalExceptionHandler {
                 "status", 400,
                 "error", "Validation Failed",
                 "fields", fieldErrors,
+                "timestamp", OffsetDateTime.now().toString()
+        ));
+    }
+
+    @ExceptionHandler(PlanLimitException.class)
+    public ResponseEntity<Map<String, Object>> handlePlanLimit(PlanLimitException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "status", 403,
+                "error", "Plan Limit Reached",
+                "limitType", ex.getLimitType(),
+                "currentPlan", ex.getCurrentPlan().name(),
+                "requiredPlan", ex.getRequiredPlan().name(),
+                "message", ex.getMessage(),
                 "timestamp", OffsetDateTime.now().toString()
         ));
     }
@@ -89,4 +103,3 @@ public class GlobalExceptionHandler {
         ));
     }
 }
-

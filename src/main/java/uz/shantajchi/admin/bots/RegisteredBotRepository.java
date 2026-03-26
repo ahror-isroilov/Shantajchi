@@ -13,8 +13,10 @@ import java.util.Optional;
 
 @Repository
 public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Long> {
+
     Page<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId, Pageable pageable);
     List<RegisteredBot> findByOwnerIdAndActiveTrue(Long ownerId);
+    long countByOwnerIdAndActiveTrue(Long ownerId);
     List<RegisteredBot> findByOwnerId(Long ownerId);
 
     Page<RegisteredBot> findAllByActiveTrue(Pageable pageable);

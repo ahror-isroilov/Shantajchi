@@ -39,7 +39,9 @@ public class AuthService {
                 token,
                 principal.getUsername(),
                 principal.getRole(),
-                principal.getOwnerId()
+                principal.getOwnerId(),
+                principal.getPlan(),
+                principal.getLocale()
         );
     }
 }

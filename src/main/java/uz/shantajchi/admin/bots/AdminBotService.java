@@ -10,6 +10,7 @@ import uz.shantajchi.admin.bots.BotKnowledgeItem;
 import uz.shantajchi.admin.bots.CommunicationStyle;
 import uz.shantajchi.admin.bots.PersonaTemplate;
 import uz.shantajchi.admin.dto.AdminDtos.*;
+import uz.shantajchi.admin.subscription.PlanEnforcer;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ public class AdminBotService {
     private final BotRegistryService      registry;
     private final RegisteredBotRepository botRepo;
     private final BotKnowledgeService     knowledgeService;
+    private final PlanEnforcer            planEnforcer;
 
     // ── List
 
@@ -51,6 +53,13 @@ public class AdminBotService {
 
     @Transactional
     public RegisteredBotDto register(RegisterBotRequest req, AdminUserDetails principal) {
+        planEnforcer.requireBotSlot(principal);
+        if (req.personaTemplate() == PersonaTemplate.CUSTOM) {
+            planEnforcer.requireCustomPersona(principal);
+        } else if (req.personaTemplate() != null
+                && req.personaTemplate() != PersonaTemplate.SHANTAJOR) {
+            planEnforcer.requirePersonaTypes(principal);
+        }
         Long ownerId = principal.isSuperAdmin() ? null : principal.getOwnerId();
         RegisteredBot bot = registry.register(ownerId, req.plainToken(), req.personaTemplate());
         return toSummaryDto(bot);
@@ -59,6 +68,12 @@ public class AdminBotService {
     @Transactional
     public RegisteredBotDto update(Long botId, UpdateBotRequest req, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
+        if (req.personaTemplate() == PersonaTemplate.CUSTOM) {
+            planEnforcer.requireCustomPersona(principal);
+        } else if (req.personaTemplate() != null
+                && req.personaTemplate() != PersonaTemplate.SHANTAJOR) {
+            planEnforcer.requirePersonaTypes(principal);
+        }
         bot.setPersonaTemplate(req.personaTemplate());
         botRepo.save(bot);
         return toSummaryDto(bot);
@@ -69,6 +84,7 @@ public class AdminBotService {
                                                       UpdatePersonaConfigRequest req,
                                                       AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
+        planEnforcer.requirePersonaTypes(principal);
         Long ownerId = resolveOwnerId(botId, principal);
         RegisteredBot bot = knowledgeService.updatePersonaConfig(
                 botId, ownerId,

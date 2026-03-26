@@ -43,6 +43,10 @@ public class AdminUser {
     @Builder.Default
     private boolean active = true;
 
+    @Column(name = "locale", nullable = false, length = 5)
+    @Builder.Default
+    private String locale = "uz";
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private OffsetDateTime createdAt = OffsetDateTime.now();

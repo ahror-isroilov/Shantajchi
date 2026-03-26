@@ -12,6 +12,8 @@ import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.bots.OnboardingVerifierService.OnboardingResult;
 import uz.shantajchi.admin.dto.AdminDtos;
 import uz.shantajchi.admin.dto.GroupSummaryDto;
+import uz.shantajchi.admin.subscription.PlanEnforcer;
+import uz.shantajchi.admin.subscription.SubscriptionPlan;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.MemberProfile;
 import uz.shantajchi.bot.repository.BotMoodRepository;
@@ -39,6 +41,7 @@ public class AdminGroupService {
     private final OwnerDirectiveRepository ownerDirectiveRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final GroupService groupService;
+    private final PlanEnforcer planEnforcer;
 
     @Transactional(readOnly = true)
     public Page<GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
@@ -104,7 +107,10 @@ public class AdminGroupService {
             return toSummary(group);
         }
 
-        // Activating — verify the bot is actually in the group before enabling
+        // Check plan group limit before activating
+        planEnforcer.requireGroupSlot(principal);
+
+        // Verify the bot is actually in the group before enabling
         OnboardingResult result = groupService.verifyGroupHealth(groupId);
         group = requireGroup(groupId); // reload after verification updated it
 
@@ -169,8 +175,12 @@ public class AdminGroupService {
 
         if (req.baseMood() != null && !req.baseMood().isBlank())
             config.setBaseMood(req.baseMood());
-        if (req.responseRate() != null)
-            config.setResponseRate(req.responseRate().shortValue());
+        if (req.responseRate() != null) {
+            int rate = req.responseRate();
+            int cap = principal.getPlan().responseRateCap();
+            if (cap >= 0) rate = Math.min(rate, cap);
+            config.setResponseRate((short) rate);
+        }
         // customPrompt can be set to blank to clear it
         if (req.customPrompt() != null)
             config.setCustomPrompt(req.customPrompt().isBlank() ? null : req.customPrompt());

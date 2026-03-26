@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import uz.shantajchi.bot.service.OwnerDirectiveService.DirectiveIntent;
 import uz.shantajchi.group.GroupConfigService;
 import uz.shantajchi.service.BotResponseService;
+import uz.shantajchi.admin.subscription.SubscriptionService;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -24,21 +25,24 @@ public class OwnerIntentClassifier {
     private final Client                geminiClient;
     private final OwnerDirectiveService directiveService;
     private final GroupConfigService    groupConfigService;
+    private final SubscriptionService   subscriptionService;
     private final ObjectMapper          objectMapper;
     private final String                modelId;
 
     public OwnerIntentClassifier(
             OwnerDirectiveService directiveService,
             GroupConfigService groupConfigService,
+            SubscriptionService subscriptionService,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.api-key}") String apiKey,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.directiveService  = directiveService;
-        this.groupConfigService = groupConfigService;
-        this.objectMapper      = objectMapper;
-        this.modelId           = modelId;
-        this.geminiClient      = Client.builder().apiKey(apiKey).build();
+        this.directiveService   = directiveService;
+        this.groupConfigService  = groupConfigService;
+        this.subscriptionService = subscriptionService;
+        this.objectMapper        = objectMapper;
+        this.modelId             = modelId;
+        this.geminiClient        = Client.builder().apiKey(apiKey).build();
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -135,6 +139,11 @@ public class OwnerIntentClassifier {
                             String text,
                             BotResponseService botResponseService) {
         if (text == null || text.isBlank()) return false;
+
+        if (!subscriptionService.getActivePlan(ownerId).canUseDirectives()) {
+            log.debug("[Classifier] Owner {} on FREE plan — directives not available", ownerId);
+            return false;
+        }
 
         try {
             String fullPrompt = SYSTEM_PROMPT + "\n\nOwner message: \"" + text + "\"";

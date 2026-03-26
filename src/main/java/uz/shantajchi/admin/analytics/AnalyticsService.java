@@ -7,6 +7,8 @@ import uz.shantajchi.admin.AdminUserDetails;
 import uz.shantajchi.admin.bots.RegisteredBot;
 import uz.shantajchi.admin.bots.RegisteredBotRepository;
 import uz.shantajchi.admin.dto.AdminDtos.AnalyticsSummaryDto;
+import uz.shantajchi.admin.dto.AdminDtos.PlanLimitsDto;
+import uz.shantajchi.admin.subscription.SubscriptionPlan;
 import uz.shantajchi.bot.BotMood;
 import uz.shantajchi.bot.repository.BotMoodRepository;
 import uz.shantajchi.bot.repository.MemberProfileRepository;
@@ -61,6 +63,18 @@ public class AnalyticsService {
         int registeredBots = bots.size();
         int assignedBots = (int) bots.stream().filter(RegisteredBot::isAssigned).count();
 
+        SubscriptionPlan plan = principal.getPlan();
+
+        PlanLimitsDto planLimits = new PlanLimitsDto(
+                plan.maxGroups(),
+                plan.maxBots(),
+                plan.responseRateCap(),
+                plan.canUseDirectives(),
+                plan.canUsePersonaTypes(),
+                plan.canUseCustomPersona(),
+                plan.canUseBotAnalytics()
+        );
+
         return new AnalyticsSummaryDto(
                 totalGroups,
                 activeGroups,
@@ -68,7 +82,9 @@ public class AnalyticsService {
                 activeDirectives,
                 registeredBots,
                 assignedBots,
-                moodDistribution
+                moodDistribution,
+                plan.name(),
+                planLimits
         );
     }
 

@@ -21,6 +21,8 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
 
     List<Group> findAllByActiveTrue();
 
+    long countByOwnerIdAndActiveTrue(Long ownerId);
+
     @Modifying
     @Query(value = """
             INSERT INTO groups (group_id, owner_id, title, language, active, added_at, last_active_at)
