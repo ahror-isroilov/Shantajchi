@@ -83,4 +83,6 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
             @Param("ownerId") Long ownerId,
             @Param("now") OffsetDateTime now,
             Pageable pageable);
+
+    void deleteByGroupId(Long groupId);
 }

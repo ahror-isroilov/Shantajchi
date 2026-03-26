@@ -88,13 +88,8 @@ public class GroupService {
 
     @Transactional
     public void onBotRemoved(Long groupId) {
-        groupRepository.findByGroupId(groupId).ifPresent(group -> {
-            group.setActive(false);
-            group.setOnboardingStatus("blocked");
-            group.setOnboardingNotes("Bot was removed from the group.");
-            groupRepository.saveAndFlush(group);
-            log.info("[GroupService] Deactivated group {}", groupId);
-        });
+        groupRepository.deleteByGroupId(groupId);
+        log.info("[GroupService] Removed group {}", groupId);
     }
 
     @Transactional
