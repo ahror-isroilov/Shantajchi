@@ -2,7 +2,7 @@ package uz.shantajchi.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
@@ -22,7 +22,7 @@ import java.util.List;
 @Service
 public class OwnerIntentClassifier {
 
-    private final Client                geminiClient;
+    private final GeminiKeyPool         keyPool;
     private final OwnerDirectiveService directiveService;
     private final GroupConfigService    groupConfigService;
     private final SubscriptionService   subscriptionService;
@@ -34,7 +34,7 @@ public class OwnerIntentClassifier {
             GroupConfigService groupConfigService,
             SubscriptionService subscriptionService,
             ObjectMapper objectMapper,
-            @Value("${bot.gemini.api-key}") String apiKey,
+            GeminiKeyPool keyPool,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveService   = directiveService;
@@ -42,7 +42,7 @@ public class OwnerIntentClassifier {
         this.subscriptionService = subscriptionService;
         this.objectMapper        = objectMapper;
         this.modelId             = modelId;
-        this.geminiClient        = Client.builder().apiKey(apiKey).build();
+        this.keyPool             = keyPool;
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -148,8 +148,17 @@ public class OwnerIntentClassifier {
         try {
             String fullPrompt = SYSTEM_PROMPT + "\n\nOwner message: \"" + text + "\"";
 
-            GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, fullPrompt, buildConfig());
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(modelId, fullPrompt, buildConfig());
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
+
 
             JsonNode json      = objectMapper.readTree(response.text());
             String   intentRaw = json.path("intent").asText("NONE").toUpperCase();

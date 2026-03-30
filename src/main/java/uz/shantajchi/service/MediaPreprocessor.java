@@ -1,6 +1,6 @@
 package uz.shantajchi.service;
 
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Part;
@@ -24,7 +24,7 @@ import java.util.List;
 @Service
 public class MediaPreprocessor {
 
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final TelegramClient mainTelegramClient;
     private final ChatContextBuffer contextBuffer;
     private final BotResponseService botResponseService;
@@ -35,11 +35,11 @@ public class MediaPreprocessor {
     private static final String LITE_MODEL = "gemini-2.5-flash-lite";
     private static final int MAX_BYTES = 19 * 1024 * 1024;
 
-    public MediaPreprocessor(Client geminiClient,
+    public MediaPreprocessor(GeminiKeyPool keyPool,
                              TelegramClient telegramClient,
                              ChatContextBuffer contextBuffer,
                              BotResponseService botResponseService) {
-        this.geminiClient = geminiClient;
+        this.keyPool = keyPool;
         this.mainTelegramClient = telegramClient;
         this.contextBuffer = contextBuffer;
         this.botResponseService = botResponseService;
@@ -67,8 +67,16 @@ public class MediaPreprocessor {
                     Part.fromBytes(audioBytes, "audio/ogg")
             );
 
-            GenerateContentResponse response =
-                    geminiClient.models.generateContent(LITE_MODEL, content, null);
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(LITE_MODEL, content, null);
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
 
             String transcription = response.text();
             if (transcription == null || transcription.isBlank()) return null;
@@ -122,8 +130,16 @@ public class MediaPreprocessor {
                     Part.fromBytes(imageBytes, "image/jpeg")
             );
 
-            GenerateContentResponse response =
-                    geminiClient.models.generateContent(LITE_MODEL, content, null);
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(LITE_MODEL, content, null);
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
 
             String description = response.text();
             if (description == null || description.isBlank()) return;

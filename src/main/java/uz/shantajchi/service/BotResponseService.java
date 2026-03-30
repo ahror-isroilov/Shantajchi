@@ -54,29 +54,34 @@ public class BotResponseService {
         log.info("[BotResponse] Direct reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId, client);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx);
-        if (reply == null || reply.isBlank()) return;
+        geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx)
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) return;
 
-        sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+                    sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
 
-        if (ctx != null && ctx.isBusinessPersona() && ctx.registeredBotId() != null
-                && text != null && !text.isBlank()) {
-            Long messageId = (long) incomingMsg.getMessageId();
-            String groupUsername = incomingMsg.getChat() != null
-                    ? incomingMsg.getChat().getUserName() : null;
-            interactionClassifier.classifyAndSave(
-                    ctx.registeredBotId(), groupId, senderId, senderName,
-                    text, reply, messageId, groupUsername);
-        }
+                    if (ctx != null && ctx.isBusinessPersona() && ctx.registeredBotId() != null
+                            && text != null && !text.isBlank()) {
+                        Long messageId = (long) incomingMsg.getMessageId();
+                        String groupUsername = incomingMsg.getChat() != null
+                                ? incomingMsg.getChat().getUserName() : null;
+                        interactionClassifier.classifyAndSave(
+                                ctx.registeredBotId(), groupId, senderId, senderName,
+                                text, reply, messageId, groupUsername);
+                    }
 
-        String finalReply = reply;
-        Thread.ofVirtual().start(() -> {
-            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
-            if (decision.hasMedia()) {
-                sleep(decision.delayMs());
-                sendMedia(chatId, decision, client);
-            }
-        });
+                    Thread.ofVirtual().start(() -> {
+                        MediaDecision decision = mediaDecisionEngine.decideForDirectReply(reply, chatId, groupId);
+                        if (decision.hasMedia()) {
+                            sleep(decision.delayMs());
+                            sendMedia(chatId, decision, client);
+                        }
+                    });
+                })
+                .exceptionally(ex -> {
+                    log.error("[BotResponse] generateReply failed. chatId={}: {}", chatId, ex.getMessage());
+                    return null;
+                });
     }
 
     public void handleDirectReply(Long groupId, Message incomingMsg) {
@@ -93,19 +98,24 @@ public class BotResponseService {
         log.info("[BotResponse] Media+caption reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId, client);
 
-        String reply = geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage, ctx);
-        if (reply == null || reply.isBlank()) return;
+        geminiService.generateReply(groupId, chatId, senderName, senderId, userMessage, ctx)
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) return;
 
-        sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+                    sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
 
-        String finalReply = reply;
-        Thread.ofVirtual().start(() -> {
-            MediaDecision decision = mediaDecisionEngine.decideForDirectReply(finalReply, chatId, groupId);
-            if (decision.hasMedia()) {
-                sleep(decision.delayMs());
-                sendMedia(chatId, decision, client);
-            }
-        });
+                    Thread.ofVirtual().start(() -> {
+                        MediaDecision decision = mediaDecisionEngine.decideForDirectReply(reply, chatId, groupId);
+                        if (decision.hasMedia()) {
+                            sleep(decision.delayMs());
+                            sendMedia(chatId, decision, client);
+                        }
+                    });
+                })
+                .exceptionally(ex -> {
+                    log.error("[BotResponse] generateReply (media) failed. chatId={}: {}", chatId, ex.getMessage());
+                    return null;
+                });
     }
 
     public void handleDirectMediaReply(Long groupId, Message incomingMsg,
@@ -130,45 +140,52 @@ public class BotResponseService {
         }
 
         sendChatAction(chatId, client);
-        String reply = shouldMimic(state)
+
+        var replyFuture = shouldMimic(state)
                 ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant(), ctx)
                 : geminiService.generateProactive(groupId, chatId, reason, state, ctx);
 
-        if (reply == null || reply.isBlank()) {
-            if (decision.hasMedia()) sendMedia(chatId, decision, client);
-            return;
-        }
-
-        switch (decision.mode()) {
-            case TEXT_THEN_MEDIA -> {
-                sendText(chatId, reply, null, client, effectiveBotName);
-                MediaDecision finalDecision = decision;
-                Thread.ofVirtual().start(() -> {
-                    sleep(finalDecision.delayMs());
-                    sendMedia(chatId, finalDecision, client);
-                });
-            }
-            case MEDIA_THEN_TEXT -> {
-                sendMedia(chatId, decision, client);
-                int delay = decision.delayMs();
-                Thread.ofVirtual().start(() -> {
-                    sleep(delay);
-                    sendText(chatId, reply, null, client, effectiveBotName);
-                });
-            }
-            default -> {
-                sendText(chatId, reply, null, client, effectiveBotName);
-                ConversationState finalState = state;
-                Thread.ofVirtual().start(() -> {
-                    MediaDecision async = mediaDecisionEngine.decideAmbiguous(
-                            reply, chatId, finalState, groupId);
-                    if (async.hasMedia()) {
-                        sleep(async.delayMs());
-                        sendMedia(chatId, async, client);
+        replyFuture
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) {
+                        if (decision.hasMedia()) sendMedia(chatId, decision, client);
+                        return;
                     }
+
+                    switch (decision.mode()) {
+                        case TEXT_THEN_MEDIA -> {
+                            sendText(chatId, reply, null, client, effectiveBotName);
+                            Thread.ofVirtual().start(() -> {
+                                sleep(decision.delayMs());
+                                sendMedia(chatId, decision, client);
+                            });
+                        }
+                        case MEDIA_THEN_TEXT -> {
+                            sendMedia(chatId, decision, client);
+                            int delay = decision.delayMs();
+                            Thread.ofVirtual().start(() -> {
+                                sleep(delay);
+                                sendText(chatId, reply, null, client, effectiveBotName);
+                            });
+                        }
+                        default -> {
+                            sendText(chatId, reply, null, client, effectiveBotName);
+                            Thread.ofVirtual().start(() -> {
+                                MediaDecision async = mediaDecisionEngine.decideAmbiguous(
+                                        reply, chatId, state, groupId);
+                                if (async.hasMedia()) {
+                                    sleep(async.delayMs());
+                                    sendMedia(chatId, async, client);
+                                }
+                            });
+                        }
+                    }
+                })
+                .exceptionally(ex -> {
+                    log.error("[BotResponse] generateAndSend failed. chatId={}: {}", chatId, ex.getMessage());
+                    if (decision.hasMedia()) sendMedia(chatId, decision, client);
+                    return null;
                 });
-            }
-        }
     }
 
     public void generateAndSend(Long groupId, String chatId,

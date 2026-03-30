@@ -1,7 +1,7 @@
 package uz.shantajchi.service;
 
 
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Part;
@@ -50,7 +50,7 @@ public class MediaDecisionEngine {
     private final MediaStore         mediaStore;
     private final ChatContextBuffer  contextBuffer;
     private final GroupConfigService groupConfigService;
-    private final Client             geminiClient;
+    private final GeminiKeyPool      keyPool;
     private final String             liteModel;
 
 
@@ -92,14 +92,14 @@ public class MediaDecisionEngine {
             MediaStore mediaStore,
             ChatContextBuffer contextBuffer,
             GroupConfigService groupConfigService,
-            @Value("${bot.gemini.api-key}") String apiKey,
+            GeminiKeyPool keyPool,
             @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModel
     ) {
         this.mediaStore         = mediaStore;
         this.contextBuffer      = contextBuffer;
         this.groupConfigService = groupConfigService;
         this.liteModel          = liteModel;
-        this.geminiClient       = Client.builder().apiKey(apiKey).build();
+        this.keyPool            = keyPool;
     }
 
     /**
@@ -221,8 +221,16 @@ public class MediaDecisionEngine {
             Content content = Content.fromParts(
                     Part.fromText(SENTIMENT_PROMPT + "\n\nMessages:\n" + sb)
             );
-            GenerateContentResponse response =
-                    geminiClient.models.generateContent(liteModel, content, null);
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(liteModel, content, null);
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
 
             String label = response.text() == null ? "none"
                     : response.text().strip().toLowerCase().replaceAll("[^a-z]", "");

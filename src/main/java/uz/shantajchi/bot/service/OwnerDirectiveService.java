@@ -2,7 +2,7 @@ package uz.shantajchi.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,7 +28,7 @@ public class OwnerDirectiveService {
     private final OwnerDirectiveRepository directiveRepository;
     private final GroupRepository groupRepository;
     private final MemberKnowledgeService memberKnowledgeService;
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final ObjectMapper objectMapper;
     private final String modelId;
 
@@ -54,7 +54,7 @@ public class OwnerDirectiveService {
             GroupRepository groupRepository,
             MemberKnowledgeService memberKnowledgeService,
             ObjectMapper objectMapper,
-            @Value("${bot.gemini.api-key}") String apiKey,
+            GeminiKeyPool keyPool,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.directiveRepository = directiveRepository;
@@ -62,7 +62,7 @@ public class OwnerDirectiveService {
         this.memberKnowledgeService = memberKnowledgeService;
         this.objectMapper = objectMapper;
         this.modelId = modelId;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.keyPool = keyPool;
     }
 
     /**
@@ -205,8 +205,17 @@ public class OwnerDirectiveService {
                     + "\n\nOwner said: \"" + ownerText + "\""
                     + "\n\nYour reply:";
 
-            GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt, null);
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(modelId, prompt, null);
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
+
 
             String text = response.text();
             if (text != null && !text.isBlank()) return text.strip();
@@ -284,8 +293,17 @@ public class OwnerDirectiveService {
                 """);
 
         try {
-            GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt.toString(), null);
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(modelId, prompt.toString(), null);
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
+
 
             String raw = response.text().strip();
             if (raw.startsWith("```")) {

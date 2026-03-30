@@ -1,7 +1,6 @@
 package uz.shantajchi.service;
 
 import com.google.common.collect.ImmutableList;
-import com.google.genai.Client;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
@@ -15,6 +14,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.admin.bots.BotRegistryService;
 import uz.shantajchi.bot.service.BotMoodService;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import uz.shantajchi.service.ConversationStateService.ConversationState;
 
 import java.time.Instant;
@@ -32,7 +32,7 @@ public class DecisionEngine {
     private final ConversationStateService conversationStateService;
     private final ChatContextBuffer contextBuffer;
     private final BotRegistryService botRegistryService;
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final String modelId;
 
     private static final int MSG_TARGET_MIN = 15;
@@ -46,13 +46,13 @@ public class DecisionEngine {
 
     private static final double PROB_ROAST_BATTLE_REPLY = 0.70;
     private static final double PROB_ROAST_BATTLE_REACT = 0.20;
-    private static final double PROB_JOINT_LAUGH_REPLY  = 0.50;
-    private static final double PROB_JOINT_LAUGH_REACT  = 0.35;
-    private static final double PROB_DEBATE_REPLY       = 0.40;
-    private static final double PROB_DEBATE_REACT       = 0.30;
-    private static final double PROB_BUILDING_REPLY     = 0.60;
-    private static final double PROB_BUILDING_REACT     = 0.25;
-    private static final double PROB_RANDOM_REACT       = 0.04;
+    private static final double PROB_JOINT_LAUGH_REPLY = 0.50;
+    private static final double PROB_JOINT_LAUGH_REACT = 0.35;
+    private static final double PROB_DEBATE_REPLY = 0.40;
+    private static final double PROB_DEBATE_REACT = 0.30;
+    private static final double PROB_BUILDING_REPLY = 0.60;
+    private static final double PROB_BUILDING_REACT = 0.25;
+    private static final double PROB_RANDOM_REACT = 0.04;
 
     private static final String HEAT_SCORER_PROMPT = """
             You are a heat scorer for a Telegram group chat.
@@ -73,7 +73,7 @@ public class DecisionEngine {
                           ConversationStateService conversationStateService,
                           ChatContextBuffer contextBuffer,
                           BotRegistryService botRegistryService,
-                          Client geminiClient,
+                          GeminiKeyPool keyPool,
                           @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String modelId) {
         this.redis = redis;
         this.botResponseService = botResponseService;
@@ -82,7 +82,7 @@ public class DecisionEngine {
         this.conversationStateService = conversationStateService;
         this.contextBuffer = contextBuffer;
         this.botRegistryService = botRegistryService;
-        this.geminiClient = geminiClient;
+        this.keyPool = keyPool;
         this.modelId = modelId;
     }
 
@@ -232,12 +232,22 @@ public class DecisionEngine {
                             .build())
                     .build();
 
-            GenerateContentResponse response = geminiClient.models.generateContent(
-                    modelId,
-                    List.of(Content.builder().role("user")
-                            .parts(List.of(Part.fromText(prompt.toString()))).build()),
-                    config
-            );
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(
+                        modelId,
+                        List.of(Content.builder().role("user")
+                                .parts(List.of(Part.fromText(prompt.toString()))).build()),
+                        config
+                );
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate")))
+                    keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
 
             int score = Math.min(30, Math.max(0,
                     Integer.parseInt(response.text().trim().replaceAll("[^0-9]", ""))));
@@ -290,8 +300,8 @@ public class DecisionEngine {
     private TriggerReason resolveReason(String chatId, ConversationState state) {
         return switch (state.state()) {
             case "ROAST_BATTLE", "DEBATE" -> TriggerReason.DRAMA_HEAT;
-            case "JOINT_LAUGH"            -> TriggerReason.JOINT_LAUGH;
-            case "BUILDING"               -> TriggerReason.BUILDING;
+            case "JOINT_LAUGH" -> TriggerReason.JOINT_LAUGH;
+            case "BUILDING" -> TriggerReason.BUILDING;
             default -> {
                 int heat = getInt(chatId, "heat", 0);
                 yield (heat >= 40) ? TriggerReason.DRAMA_HEAT : TriggerReason.MESSAGE_COUNTER;
@@ -313,15 +323,41 @@ public class DecisionEngine {
         return Instant.now().getEpochSecond() < getLong(chatId, "cooldown_until", 0L);
     }
 
-    private String key(String chatId, String field) { return "bot:" + chatId + ":" + field; }
-    private String get(String chatId, String field)  { return redis.opsForValue().get(key(chatId, field)); }
-    private void set(String chatId, String field, Object value) { redis.opsForValue().set(key(chatId, field), String.valueOf(value)); }
-    private void increment(String chatId, String field)         { redis.opsForValue().increment(key(chatId, field)); }
-    private int  getInt(String chatId, String f, int d)   { String v = get(chatId, f); return v == null ? d : Integer.parseInt(v); }
-    private long getLong(String chatId, String f, long d) { String v = get(chatId, f); return v == null ? d : Long.parseLong(v); }
-    private int  randomMsgTarget() { return ThreadLocalRandom.current().nextInt(MSG_TARGET_MIN, MSG_TARGET_MAX + 1); }
-    private long randomLong(long min, long max) { return ThreadLocalRandom.current().nextLong(min, max + 1); }
+    private String key(String chatId, String field) {
+        return "bot:" + chatId + ":" + field;
+    }
 
-    public enum BotAction    { IGNORE, REACT_ONLY, REPLY_ONLY, REPLY_AND_REACT }
-    public enum TriggerReason { DRAMA_HEAT, MESSAGE_COUNTER, SILENCE_WAKER, JOINT_LAUGH, BUILDING, NONE }
+    private String get(String chatId, String field) {
+        return redis.opsForValue().get(key(chatId, field));
+    }
+
+    private void set(String chatId, String field, Object value) {
+        redis.opsForValue().set(key(chatId, field), String.valueOf(value));
+    }
+
+    private void increment(String chatId, String field) {
+        redis.opsForValue().increment(key(chatId, field));
+    }
+
+    private int getInt(String chatId, String f, int d) {
+        String v = get(chatId, f);
+        return v == null ? d : Integer.parseInt(v);
+    }
+
+    private long getLong(String chatId, String f, long d) {
+        String v = get(chatId, f);
+        return v == null ? d : Long.parseLong(v);
+    }
+
+    private int randomMsgTarget() {
+        return ThreadLocalRandom.current().nextInt(MSG_TARGET_MIN, MSG_TARGET_MAX + 1);
+    }
+
+    private long randomLong(long min, long max) {
+        return ThreadLocalRandom.current().nextLong(min, max + 1);
+    }
+
+    public enum BotAction {IGNORE, REACT_ONLY, REPLY_ONLY, REPLY_AND_REACT}
+
+    public enum TriggerReason {DRAMA_HEAT, MESSAGE_COUNTER, SILENCE_WAKER, JOINT_LAUGH, BUILDING, NONE}
 }

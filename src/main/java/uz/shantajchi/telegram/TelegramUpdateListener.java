@@ -1,6 +1,7 @@
 package uz.shantajchi.telegram;
 
 import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -45,7 +46,7 @@ public class TelegramUpdateListener {
     private final StringRedisTemplate redis;
     private final MediaPreprocessor mediaPreprocessor;
     private final TelegramClient mainTelegramClient;
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final BotRegistryService botRegistryService;
 
     @Value("${bot.telegram.username}")
@@ -65,7 +66,7 @@ public class TelegramUpdateListener {
                                   StringRedisTemplate redis,
                                   MediaPreprocessor mediaPreprocessor,
                                   TelegramClient telegramClient,
-                                  Client geminiClient,
+                                  GeminiKeyPool keyPool,
                                   BotRegistryService botRegistryService,
                                   @Value("${bot.telegram.username}") String mainBotUsername,
                                   @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId) {
@@ -81,7 +82,7 @@ public class TelegramUpdateListener {
         this.redis = redis;
         this.mediaPreprocessor = mediaPreprocessor;
         this.mainTelegramClient = telegramClient;
-        this.geminiClient = geminiClient;
+        this.keyPool = keyPool;
         this.botRegistryService = botRegistryService;
         this.mainBotUsername = mainBotUsername;
         this.liteModelId = liteModelId;
@@ -240,7 +241,8 @@ public class TelegramUpdateListener {
             try {
                 StringBuilder accumulated = new StringBuilder();
 
-                try (var stream = geminiClient.models
+                Client _streamClient = keyPool.acquire();
+                try (var stream = _streamClient.models
                         .generateContentStream(liteModelId, WELCOME_PROMPT, null)) {
 
                     for (var chunk : stream) {
@@ -256,6 +258,8 @@ public class TelegramUpdateListener {
                                         .build()
                         );
                     }
+                } finally {
+                    keyPool.release(_streamClient);
                 }
 
                 // Stream finished — send the final message with keyboard

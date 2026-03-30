@@ -2,7 +2,7 @@ package uz.shantajchi.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
@@ -26,7 +26,7 @@ public class ConversationStateService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final String modelId;
 
     private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
@@ -61,7 +61,7 @@ public class ConversationStateService {
             StringRedisTemplate redis,
             ObjectMapper objectMapper,
             JdbcTemplate jdbc,
-            @Value("${bot.gemini.api-key}") String apiKey,
+            GeminiKeyPool keyPool,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.contextBuffer = contextBuffer;
@@ -69,7 +69,7 @@ public class ConversationStateService {
         this.objectMapper = objectMapper;
         this.jdbc = jdbc;
         this.modelId = modelId;
-        this.geminiClient = Client.builder().apiKey(apiKey).build();
+        this.keyPool = keyPool;
     }
 
     // ── Trigger ───────────────────────────────────────────────────────────────
@@ -117,11 +117,20 @@ public class ConversationStateService {
             recent.forEach(m -> prompt.append(m).append("\n"));
             prompt.append("\nNow produce the snapshot.");
 
-            GenerateContentResponse response = geminiClient.models.generateContent(
-                    modelId,
-                    SNAPSHOT_PROMPT + "\n\n" + prompt,
-                    buildConfig()
-            );
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(
+                        modelId,
+                        SNAPSHOT_PROMPT + "\n\n" + prompt,
+                        buildConfig()
+                );
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
 
             String raw = response.text().strip();
             JsonNode node = objectMapper.readTree(raw);

@@ -2,7 +2,7 @@ package uz.shantajchi.admin.bots;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
@@ -19,7 +19,7 @@ import uz.shantajchi.admin.bots.BotInteraction.Sentiment;
 @Service
 public class BotInteractionClassifier {
 
-    private final Client geminiClient;
+    private final GeminiKeyPool keyPool;
     private final BotInteractionRepository interactionRepo;
     private final RegisteredBotRepository botRepo;
     private final TelegramClient mainTelegramClient;
@@ -49,14 +49,14 @@ public class BotInteractionClassifier {
             """;
 
     public BotInteractionClassifier(
-            Client geminiClient,
+            GeminiKeyPool keyPool,
             BotInteractionRepository interactionRepo,
             RegisteredBotRepository botRepo,
             TelegramClient mainTelegramClient,
             ObjectMapper objectMapper,
             @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId
     ) {
-        this.geminiClient = geminiClient;
+        this.keyPool = keyPool;
         this.interactionRepo = interactionRepo;
         this.botRepo = botRepo;
         this.mainTelegramClient = mainTelegramClient;
@@ -74,8 +74,16 @@ public class BotInteractionClassifier {
                         messageText.replace("\"", "'"),
                         botReply.replace("\"", "'"));
 
-                GenerateContentResponse response = geminiClient.models
-                        .generateContent(liteModelId, prompt, buildConfig());
+                com.google.genai.Client _client = keyPool.acquire();
+                GenerateContentResponse response;
+                try {
+                    response = _client.models.generateContent(liteModelId, prompt, buildConfig());
+                } catch (Exception _e) {
+                    if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                    throw _e;
+                } finally {
+                    keyPool.release(_client);
+                }
 
                 JsonNode json = objectMapper.readTree(response.text());
 

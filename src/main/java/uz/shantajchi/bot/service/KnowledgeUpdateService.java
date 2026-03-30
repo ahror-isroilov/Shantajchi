@@ -2,7 +2,7 @@ package uz.shantajchi.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
+import uz.shantajchi.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
@@ -23,7 +23,7 @@ public class KnowledgeUpdateService {
     private final MemberKnowledgeService memberKnowledgeService;
     private final ChatContextBuffer      contextBuffer;
     private final ObjectMapper           objectMapper;
-    private final Client                 geminiClient;
+    private final GeminiKeyPool          keyPool;
     private final String                 modelId;
 
     private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
@@ -34,14 +34,14 @@ public class KnowledgeUpdateService {
             MemberKnowledgeService memberKnowledgeService,
             ChatContextBuffer contextBuffer,
             ObjectMapper objectMapper,
-            @Value("${bot.gemini.api-key}") String apiKey,
+            GeminiKeyPool keyPool,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.memberKnowledgeService = memberKnowledgeService;
         this.contextBuffer          = contextBuffer;
         this.objectMapper           = objectMapper;
         this.modelId                = modelId;
-        this.geminiClient           = Client.builder().apiKey(apiKey).build();
+        this.keyPool                = keyPool;
     }
 
     @Async("botBackgroundExecutor")
@@ -59,8 +59,17 @@ public class KnowledgeUpdateService {
             if (messages.isEmpty()) return;
 
             String prompt = buildPrompt(messages);
-            GenerateContentResponse response = geminiClient.models
-                    .generateContent(modelId, prompt, buildConfig());
+            com.google.genai.Client _client = keyPool.acquire();
+            GenerateContentResponse response;
+            try {
+                response = _client.models.generateContent(modelId, prompt, buildConfig());
+            } catch (Exception _e) {
+                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
+                throw _e;
+            } finally {
+                keyPool.release(_client);
+            }
+
 
             JsonNode json = objectMapper.readTree(response.text());
 

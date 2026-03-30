@@ -51,7 +51,8 @@ bot:
   name: ${BOT_NAME:Dony}
 
   gemini:
-    api-key: ${GEMINI_API_KEY:key}
+    keys: ${GEMINI_API_KEYS:key}
+    rpm-limit: ${GEMINI_RPM_LIMIT:100}
     model-id: ${GEMINI_MODEL:gemini-3-flash-preview}
     lite-model: ${GEMINI_LITE_MODEL:gemini-3.1-flash-lite-preview}
 
