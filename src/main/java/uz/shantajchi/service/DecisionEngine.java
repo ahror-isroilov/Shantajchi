@@ -89,12 +89,14 @@ public class DecisionEngine {
         this.modelId = modelId;
     }
 
+    // ── Entry points ──────────────────────────────────────────────────────────
+
     public void onMessage(Long groupId, String chatId, Message msg) {
         onMessage(groupId, chatId, msg, null);
     }
 
     public void onMessage(Long groupId, String chatId, Message msg, BotContext ctx) {
-        if (ctx != null && ctx.isBusinessPersona()) {
+        if (ctx != null && ctx.isWhiteLabel()) {
             businessDecisionEngine.onMessage(groupId, chatId, msg, ctx);
             return;
         }
@@ -148,6 +150,8 @@ public class DecisionEngine {
             resetTriggers(chatId);
         }
     }
+
+    // ── Decision logic ────────────────────────────────────────────────────────
 
     private BotAction decide(Long groupId, String chatId, BotContext ctx) {
         boolean isBusiness = ctx != null && ctx.isBusinessPersona();
@@ -218,6 +222,8 @@ public class DecisionEngine {
         };
     }
 
+    // ── Heat scoring ──────────────────────────────────────────────────────────
+
     @Async("botBackgroundExecutor")
     public void scoreHeatAsync(String chatId, String text) {
         if (text == null || text.isBlank()) return;
@@ -250,8 +256,8 @@ public class DecisionEngine {
                 keyPool.release(_client);
             }
 
-            int score = Math.clamp(
-                    Integer.parseInt(response.text().trim().replaceAll("[^0-9]", "")), 0, 30);
+            int score = Math.min(30, Math.max(0,
+                    Integer.parseInt(response.text().trim().replaceAll("[^0-9]", ""))));
             int current = getInt(chatId, "heat", 0);
             int newHeat = Math.min(100, Math.max(0, current - HEAT_DECAY_PER_MSG) + score);
             set(chatId, "heat", newHeat);
@@ -263,6 +269,8 @@ public class DecisionEngine {
             log.warn("[DecisionEngine] Heat scoring failed for chatId={}: {}", chatId, e.getMessage());
         }
     }
+
+    // ── BotContext persistence ─────────────────────────────────────────────────
 
     /**
      * Stores the registeredBotId for this chatId in Redis so onSilenceCheck
@@ -293,6 +301,8 @@ public class DecisionEngine {
             return null;
         }
     }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
     private TriggerReason resolveReason(String chatId, ConversationState state) {
         return switch (state.state()) {

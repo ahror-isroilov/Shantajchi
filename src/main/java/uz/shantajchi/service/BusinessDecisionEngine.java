@@ -11,7 +11,6 @@ import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 import uz.shantajchi.admin.bots.BotContext;
@@ -20,23 +19,23 @@ import uz.shantajchi.gemini.GeminiKeyPool;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
 
 /**
  * Decision engine for white-label business bots.
  *
  * Two-pass per message:
  *
- * Pass 1 — fast rule-based filter (no Gemini, synchronous)
+ * Pass 1 — fast rule-based filter (synchronous, no I/O)
  *   Drops obvious noise: per-user cooldown, too-short messages,
- *   pure emoji, side conversations between members, etc.
+ *   pure emoji, member-to-member side conversations.
  *
- * Pass 2 — Gemini lite intent classifier (async virtual thread)
+ * Pass 2 — Gemini lite intent classifier (virtual thread, non-blocking)
  *   Classifies intent: QUESTION / COMPLAINT / BUY_INTENT / CHIT_CHAT / IGNORE.
  *   Only QUESTION, COMPLAINT, and BUY_INTENT trigger a reply.
  *
- * Uses per-user cooldown (not per-chat) so the bot never double-fires on
- * rapid consecutive messages from the same person, but can still serve two
- * different users back-to-back without waiting.
+ * Note: Pass 2 is dispatched via Thread.ofVirtual() rather than @Async to
+ * avoid Spring proxy self-invocation issues when calling from within the same bean.
  */
 @Slf4j
 @Service
@@ -54,13 +53,13 @@ public class BusinessDecisionEngine {
     private static final int MIN_WORD_COUNT = 3;
 
     private static final String CLASSIFIER_SYSTEM = """
-            You are a relevance filter for a business's Telegram group bot.
+            You are a relevance filter for a business\'s Telegram group bot.
             A message arrived in the group. Decide if the bot should respond.
 
             Respond if the message:
             - Asks about products, services, prices, availability, hours, or delivery
             - Expresses a complaint or problem the business should handle
-            - Shows purchase intent ("qancha", "buyurtma", "olsa bo'ladimi", "how much", "can I order")
+            - Shows purchase intent ("qancha", "buyurtma", "olsa bo\'ladimi", "how much", "can I order")
             - Asks a question a business representative would typically answer
             - Is addressed to the group generally in a way the bot could usefully answer
 
@@ -70,7 +69,7 @@ public class BusinessDecisionEngine {
             - It is pure banter, jokes, or reactions between members
             - The complaint or topic is unrelated to this business
 
-            Respond ONLY with valid JSON:
+            Respond ONLY with valid JSON, no markdown:
             { "relevant": true, "intent": "QUESTION", "urgency": "NORMAL" }
             """;
 
@@ -91,13 +90,16 @@ public class BusinessDecisionEngine {
     }
 
     /**
-     * Entry point called from DecisionEngine when ctx.isBusinessPersona() is true.
-     * Pass 1 runs synchronously on the webhook thread (no I/O).
-     * Pass 2 is dispatched asynchronously on a virtual thread.
+     * Entry point called from DecisionEngine when ctx.isBusinessPersona() is true
+     * OR when ctx.isWhiteLabel() is true (catches bots with SHANTAJOR default persona).
+     * Pass 1 runs synchronously; Pass 2 dispatches on a virtual thread.
      */
     public void onMessage(Long groupId, String chatId, Message msg, BotContext ctx) {
         if (!passesFilter(msg, chatId)) return;
-        classifyAndMaybeReply(groupId, chatId, msg, ctx);
+
+        log.info("[BizDecision] Pass 1 passed. Dispatching classifier. chat={} group={}", chatId, groupId);
+
+        Thread.ofVirtual().start(() -> classifyAndReply(groupId, chatId, msg, ctx));
     }
 
     // Pass 1 — fast rule-based filter
@@ -108,27 +110,26 @@ public class BusinessDecisionEngine {
         String text = msg.getText().trim();
         if (text.isBlank()) return false;
 
-        // Drop if per-user cooldown is active
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         if (userId != null && isUserInCooldown(chatId, userId)) {
             log.debug("[BizDecision] User {} in cooldown for chat={}", userId, chatId);
             return false;
         }
 
-        // Drop pure emoji / symbol lines (no alphabetic characters at all)
+        // Drop pure emoji / symbol lines — no alphabetic characters
         if (!text.chars().anyMatch(Character::isLetter)) {
             log.debug("[BizDecision] Dropped emoji-only message in chat={}", chatId);
             return false;
         }
 
-        // Drop very short messages with no question mark — too low signal
+        // Drop very short messages with no question mark
         long wordCount = text.chars().filter(c -> c == ' ').count() + 1;
         if (wordCount < MIN_WORD_COUNT && !text.contains("?")) {
             log.debug("[BizDecision] Dropped short no-question message in chat={}", chatId);
             return false;
         }
 
-        // Drop messages that are replies to another member (not the bot) — side conversations
+        // Drop member-to-member replies (side conversations)
         if (msg.isReply() && msg.getReplyToMessage() != null) {
             var from = msg.getReplyToMessage().getFrom();
             if (from != null && !Boolean.TRUE.equals(from.getIsBot())) {
@@ -142,8 +143,7 @@ public class BusinessDecisionEngine {
 
     // Pass 2 — Gemini intent classifier
 
-    @Async("botBackgroundExecutor")
-    public void classifyAndMaybeReply(Long groupId, String chatId, Message msg, BotContext ctx) {
+    private void classifyAndReply(Long groupId, String chatId, Message msg, BotContext ctx) {
         String text = msg.getText();
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
 
@@ -225,8 +225,6 @@ public class BusinessDecisionEngine {
                 .required(List.of("relevant", "intent", "urgency"))
                 .build();
     }
-
-    // Per-user cooldown helpers
 
     private boolean isUserInCooldown(String chatId, Long userId) {
         return Boolean.TRUE.equals(redis.hasKey(cooldownKey(chatId, userId)));
