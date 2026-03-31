@@ -291,7 +291,7 @@ public class TelegramUpdateListener {
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboard(List.of(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
-                                .text("🖥 Dashboard ochish")
+                                .text("Dashboardni ochish")
                                 .webApp(WebAppInfo.builder().url(dashboardUrl).build())
                                 .build()
                 )))
