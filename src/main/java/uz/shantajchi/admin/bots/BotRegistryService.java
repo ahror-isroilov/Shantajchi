@@ -76,6 +76,17 @@ public class BotRegistryService {
                 .map(bot -> toBotContext(bot, groupId));
     }
 
+    /**
+     * Resolves a BotContext by webhook secret alone, without group filtering.
+     * Used for private chat updates (e.g. /start) where chatId is the user's
+     * personal ID, not the assigned group.
+     */
+    public Optional<BotContext> resolveBySecret(String webhookSecret) {
+        return botRepo.findByWebhookSecret(webhookSecret)
+                .filter(RegisteredBot::isActive)
+                .map(bot -> toBotContext(bot, bot.getGroupId()));
+    }
+
     // ── Registration ──────────────────────────────────────────────────────────
 
     @Transactional

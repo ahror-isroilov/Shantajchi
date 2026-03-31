@@ -26,24 +26,38 @@ public class WhiteLabelWebhookController {
                                          @RequestBody Update update) {
         if (update == null) return ResponseEntity.ok().build();
 
-        Long groupId = extractGroupId(update);
-        if (groupId == null) return ResponseEntity.ok().build();
+        Long chatId = extractChatId(update);
+        if (chatId == null) return ResponseEntity.ok().build();
 
-        if (update.hasMyChatMember() && groupId > 0) return ResponseEntity.ok().build();
+        // Private DM (e.g. /start) — resolve by secret only, no group filter
+        if (chatId > 0) {
+            if (update.hasMessage() && update.getMessage().hasText()
+                    && update.getMessage().getText().startsWith("/start")) {
+                Optional<BotContext> ctx = botRegistry.resolveBySecret(secret);
+                if (ctx.isEmpty()) {
+                    log.warn("[WLWebhook] No bot found for secret={} — ignoring DM", secret);
+                    return ResponseEntity.ok().build();
+                }
+                log.info("[WLWebhook] DM /start → bot=@{}", ctx.get().botUsername());
+                listener.onUpdate(update, ctx.get());
+            }
+            return ResponseEntity.ok().build();
+        }
 
-        Optional<BotContext> ctx = botRegistry.resolveContext(secret, groupId);
+        // Group update — resolve with group filter
+        Optional<BotContext> ctx = botRegistry.resolveContext(secret, chatId);
         if (ctx.isEmpty()) {
-            log.warn("[WLWebhook] No bot found for secret={} group={} — ignoring", secret, groupId);
+            log.warn("[WLWebhook] No bot found for secret={} group={} — ignoring", secret, chatId);
             return ResponseEntity.ok().build();
         }
 
         log.info("[WLWebhook] Update #{} → bot=@{} group={}",
-                update.getUpdateId(), ctx.get().botUsername(), groupId);
+                update.getUpdateId(), ctx.get().botUsername(), chatId);
         listener.onUpdate(update, ctx.get());
         return ResponseEntity.ok().build();
     }
 
-    private Long extractGroupId(Update update) {
+    private Long extractChatId(Update update) {
         if (update.hasMessage()) return update.getMessage().getChatId();
         if (update.hasMyChatMember()) return update.getMyChatMember().getChat().getId();
         if (update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null)
