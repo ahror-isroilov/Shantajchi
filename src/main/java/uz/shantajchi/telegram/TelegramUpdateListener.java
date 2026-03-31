@@ -354,12 +354,10 @@ public class TelegramUpdateListener {
             var from = msg.getReplyToMessage().getFrom();
             if (from != null && from.getIsBot()) {
                 String repliedUsername = from.getUserName();
-                if (repliedUsername != null
+                return repliedUsername != null
                         && !repliedUsername.equalsIgnoreCase(myUsername)
                         && !repliedUsername.equalsIgnoreCase("GroupAnonymousBot")
-                        && !repliedUsername.equalsIgnoreCase("Channel_Bot")) {
-                    return true;
-                }
+                        && !repliedUsername.equalsIgnoreCase("Channel_Bot");
             }
         }
         return false;
