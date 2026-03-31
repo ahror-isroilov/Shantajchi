@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -31,6 +32,7 @@ public interface BotKnowledgeItemRepository extends JpaRepository<BotKnowledgeIt
     int deactivateAllForBot(@Param("botId") Long botId);
 
     @Modifying
+    @Transactional
     @Query(value = "UPDATE bot_knowledge_items SET embedding = CAST(:embedding AS vector) WHERE id = :id",
             nativeQuery = true)
     void updateEmbedding(@Param("id") Long id, @Param("embedding") String embedding);
