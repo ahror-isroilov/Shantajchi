@@ -45,7 +45,6 @@ app:
   dashboard-url: ${APP_DASHBOARD_URL:https://tglib.uz}
 bot:
   system-prompt-file: /app/system-prompt.txt
-  target-chat-ids: ${BOT_GROUP_IDS:id}
   telegram:
     token: ${BOT_TOKEN:token}
     username: ${BOT_USERNAME:username}
