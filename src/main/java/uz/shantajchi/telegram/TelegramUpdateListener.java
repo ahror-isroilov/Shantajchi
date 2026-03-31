@@ -1,7 +1,5 @@
 package uz.shantajchi.telegram;
 
-import com.google.genai.Client;
-import uz.shantajchi.gemini.GeminiKeyPool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -37,6 +35,7 @@ public class TelegramUpdateListener {
     private final GroupService groupService;
     private final OwnerIntentClassifier ownerIntentClassifier;
     private final DecisionEngine decisionEngine;
+    private final BusinessDecisionEngine businessDecisionEngine;
     private final BotResponseService botResponseService;
     private final ChatContextBuffer contextBuffer;
     private final MoodUpdateService moodUpdateService;
@@ -46,17 +45,19 @@ public class TelegramUpdateListener {
     private final StringRedisTemplate redis;
     private final MediaPreprocessor mediaPreprocessor;
     private final TelegramClient mainTelegramClient;
-    private final GeminiKeyPool keyPool;
     private final BotRegistryService botRegistryService;
 
     @Value("${bot.telegram.username}")
     private String mainBotUsername;
 
-    private final String liteModelId;
+    @Value("${app.dashboard-url:https://tglib.uz}")
+    private String dashboardUrl;
+
 
     public TelegramUpdateListener(GroupService groupService,
                                   OwnerIntentClassifier ownerIntentClassifier,
                                   DecisionEngine decisionEngine,
+                                  BusinessDecisionEngine businessDecisionEngine,
                                   BotResponseService botResponseService,
                                   ChatContextBuffer contextBuffer,
                                   MoodUpdateService moodUpdateService,
@@ -66,13 +67,12 @@ public class TelegramUpdateListener {
                                   StringRedisTemplate redis,
                                   MediaPreprocessor mediaPreprocessor,
                                   TelegramClient telegramClient,
-                                  GeminiKeyPool keyPool,
                                   BotRegistryService botRegistryService,
-                                  @Value("${bot.telegram.username}") String mainBotUsername,
-                                  @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId) {
+                                  @Value("${bot.telegram.username}") String mainBotUsername) {
         this.groupService = groupService;
         this.ownerIntentClassifier = ownerIntentClassifier;
         this.decisionEngine = decisionEngine;
+        this.businessDecisionEngine = businessDecisionEngine;
         this.botResponseService = botResponseService;
         this.contextBuffer = contextBuffer;
         this.moodUpdateService = moodUpdateService;
@@ -82,10 +82,8 @@ public class TelegramUpdateListener {
         this.redis = redis;
         this.mediaPreprocessor = mediaPreprocessor;
         this.mainTelegramClient = telegramClient;
-        this.keyPool = keyPool;
         this.botRegistryService = botRegistryService;
         this.mainBotUsername = mainBotUsername;
-        this.liteModelId = liteModelId;
     }
 
     public void onUpdate(Update update) {
@@ -104,13 +102,9 @@ public class TelegramUpdateListener {
         Message msg = update.getMessage();
         if (msg == null) return;
 
-        // Automatic forwards are channel posts mirrored to a linked discussion group.
-        // They come from user id=777000 (Telegram system), not from real users.
-        // Push to context buffer so the bot is aware of channel content, but never respond.
         if (Boolean.TRUE.equals(msg.getIsAutomaticForward())) {
             if (msg.hasText()) {
-                String chatIdStr = String.valueOf(msg.getChatId());
-                contextBuffer.push(chatIdStr, "[Channel post]", msg.getText(), null);
+                contextBuffer.push(String.valueOf(msg.getChatId()), "[Channel post]", msg.getText(), null);
             }
             return;
         }
@@ -124,9 +118,66 @@ public class TelegramUpdateListener {
             return;
         }
 
-        // White-label bots are not registered in the groups table — skip that check.
-        // Main bot uses the groups table to verify the group is active.
-        if (!ctx.isWhiteLabel() && !groupService.isActiveGroup(chatId)) {
+        if (ctx.isWhiteLabel()) {
+            onWhiteLabelMessage(msg, ctx);
+        } else {
+            onShantajorMessage(msg, ctx);
+        }
+    }
+
+    // White-label business bot message flow
+
+    private void onWhiteLabelMessage(Message msg, BotContext ctx) {
+        Long chatId = msg.getChatId();
+        String chatIdStr = String.valueOf(chatId);
+        String sender = resolveSenderName(msg);
+        String replyToName = resolveReplyToName(msg);
+
+        boolean hasText = msg.hasText();
+        boolean hasVoice = msg.hasVoice();
+        boolean hasPhoto = msg.hasPhoto();
+        if (!hasText && !hasVoice && !hasPhoto) return;
+
+        log.info("[Listener][WL] bot=@{} group={} sender={} hasText={} hasVoice={} hasPhoto={}",
+                ctx.botUsername(), chatId, sender, hasText, hasVoice, hasPhoto);
+
+        // Push to context buffer
+        handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
+
+        touchWhiteLabelActivity(chatId, chatIdStr);
+
+        // Direct mention or reply to bot — respond immediately, skip classifier
+        if (hasText && isDirectMention(msg.getText(), ctx)) {
+            log.info("[Listener][WL] Direct mention → handleDirectReply");
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        if (isReplyToBot(msg, ctx)) {
+            log.info("[Listener][WL] Reply to bot → handleDirectReply");
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        // Voice with caption — already handled by processVoiceSync
+        if (hasVoice || hasPhoto) return;
+
+        // Plain text — run through BusinessDecisionEngine classifier
+        log.info("[Listener][WL] Plain text → BusinessDecisionEngine");
+        businessDecisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+    }
+
+    // Shantajor main bot message flow
+
+    private void onShantajorMessage(Message msg, BotContext ctx) {
+        Long chatId = msg.getChatId();
+        String chatIdStr = String.valueOf(chatId);
+        String sender = resolveSenderName(msg);
+        String username = resolveUsername(msg);
+        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        String replyToName = resolveReplyToName(msg);
+
+        if (!groupService.isActiveGroup(chatId)) {
             log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
         }
@@ -136,13 +187,8 @@ public class TelegramUpdateListener {
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
 
-        String sender = resolveSenderName(msg);
-        String username = resolveUsername(msg);
-        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
-        String chatIdStr = String.valueOf(chatId);
-        String replyToName = resolveReplyToName(msg);
-
-        if (userId != null && !ctx.isBusinessPersona()) {
+        // Owner directive check — Shantajor only
+        if (userId != null) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg, ctx)) {
                 String textToClassify = hasVoice
@@ -154,12 +200,12 @@ public class TelegramUpdateListener {
 
                 if (wasDirective) {
                     log.info("[Listener] Owner directive handled — skipping normal flow");
-                    touchActivity(chatId, chatIdStr, userId, sender, username, ctx);
+                    touchShantajorActivity(chatId, chatIdStr, userId, sender, username);
                     return;
                 }
 
                 if (hasVoice && textToClassify != null) {
-                    touchActivity(chatId, chatIdStr, userId, sender, username, ctx);
+                    touchShantajorActivity(chatId, chatIdStr, userId, sender, username);
                     conversationStateService.maybeSnapshot(chatId, chatIdStr);
                     decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
                     return;
@@ -167,18 +213,10 @@ public class TelegramUpdateListener {
             }
         }
 
-        if (hasVoice) {
-            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx);
-            if (transcription == null) {
-                contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
-            }
-        } else if (hasPhoto) {
-            mediaPreprocessor.processImageAsync(msg, sender, chatId, ctx);
-        } else {
-            contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
-        }
+        // Push to context buffer
+        handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
 
-        touchActivity(chatId, chatIdStr, userId, sender, username, ctx);
+        touchShantajorActivity(chatId, chatIdStr, userId, sender, username);
         conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
         if (hasVoice || hasPhoto) {
@@ -198,8 +236,6 @@ public class TelegramUpdateListener {
             return;
         }
 
-        // Message mentions or replies to a different bot — don't respond directly,
-        // just let it flow into DecisionEngine as normal conversation context.
         if (isAddressedToOtherBot(msg, ctx)) {
             decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
             return;
@@ -208,90 +244,75 @@ public class TelegramUpdateListener {
         decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
     }
 
-    private static final String WELCOME_PROMPT = """
-            You are Shantajor — a witty, charismatic AI bot for Telegram groups.
-            Someone just messaged you /start in a private chat.
-            Write a warm welcome message in Uzbek. And tell them to add you to their group by pressing the (Guruhga qo'shish) button below.
-            
-            Rules:
-            - 1-2 sentences maximum
-            - No greetings like "Salom!" at the start — dive straight in
-            - Each run should feel slightly different — don't repeat the same phrasing
-            
-            Output only the message text. Nothing else.
-            """;
+    private void handleHasVoice(Message msg, BotContext ctx, Long chatId, String chatIdStr, String sender, String replyToName, boolean hasVoice, boolean hasPhoto) {
+        if (hasVoice) {
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx);
+            if (transcription == null) {
+                contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
+            }
+        } else if (hasPhoto) {
+            mediaPreprocessor.processImageAsync(msg, sender, chatId, ctx);
+        } else {
+            contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
+        }
+    }
 
-    private static final int WELCOME_DRAFT_ID = 1;
+    // Activity tracking
+
+    private void touchWhiteLabelActivity(Long chatId, String chatIdStr) {
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
+    }
+
+    private void touchShantajorActivity(Long chatId, String chatIdStr, Long userId,
+                                        String sender, String username) {
+        groupService.touchLastActive(chatId);
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
+        if (userId != null) {
+            memberKnowledgeService.upsertMember(
+                    chatId, userId, sender, username, null, null, null, null, null);
+        }
+        moodUpdateService.maybeUpdate(chatId, chatIdStr);
+        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
+    }
 
     private void handleStart(Long chatId, Message msg, BotContext ctx) {
         String botUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
         TelegramClient client = ctx != null && ctx.client() != null
                 ? ctx.client() : mainTelegramClient;
 
-        InlineKeyboardButton addButton = InlineKeyboardButton.builder()
-                .text("➕ Guruhga qo'shish")
-                .url("https://t.me/" + botUsername + "?startgroup=true")
-                .build();
-
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
-                .keyboard(List.of(new InlineKeyboardRow(addButton)))
+                .keyboard(List.of(new InlineKeyboardRow(
+                        InlineKeyboardButton.builder()
+                                .text("➕ Guruhga qo'shish")
+                                .url("https://t.me/" + botUsername + "?startgroup=true")
+                                .build(),
+                        InlineKeyboardButton.builder()
+                                .text("🖥 Dashboard")
+                                .url(dashboardUrl)
+                                .build()
+                )))
                 .build();
 
-        Thread.ofVirtual().start(() -> {
-            try {
-                StringBuilder accumulated = new StringBuilder();
-
-                Client _streamClient = keyPool.acquire();
-                try (var stream = _streamClient.models
-                        .generateContentStream(liteModelId, WELCOME_PROMPT, null)) {
-
-                    for (var chunk : stream) {
-                        String part = chunk.text();
-                        if (part == null || part.isEmpty()) continue;
-
-                        accumulated.append(part);
-                        client.execute(
-                                org.telegram.telegrambots.meta.api.methods.send.SendMessageDraft.builder()
-                                        .chatId(chatId)
-                                        .draftId(WELCOME_DRAFT_ID)
-                                        .text(accumulated.toString())
-                                        .build()
-                        );
-                    }
-                } finally {
-                    keyPool.release(_streamClient);
-                }
-
-                // Stream finished — send the final message with keyboard
-                String finalText = accumulated.toString().strip();
-                if (finalText.isEmpty()) finalText = fallbackWelcome();
-
-                client.execute(SendMessage.builder()
-                        .chatId(chatId)
-                        .text(finalText)
-                        .replyMarkup(keyboard)
-                        .build());
-
-            } catch (Exception e) {
-                log.warn("[Listener] Streaming welcome failed for chatId={}: {}", chatId, e.getMessage());
-                try {
-                    client.execute(SendMessage.builder()
-                            .chatId(chatId)
-                            .text(fallbackWelcome())
-                            .replyMarkup(keyboard)
-                            .build());
-                } catch (Exception ex) {
-                    log.warn("[Listener] Fallback welcome also failed for chatId={}: {}", chatId, ex.getMessage());
-                }
-            }
-        });
+        try {
+            client.execute(SendMessage.builder()
+                    .chatId(chatId)
+                    .text("""
+                            Salom! Men Shantajor — guruhingizni jonlantiruvchi AI botman. \
+                            Meni guruhga qo'shing va sozlamalar uchun dashboard paneliga kiring.""")
+                    .replyMarkup(keyboard)
+                    .build());
+        } catch (Exception e) {
+            log.warn("[Listener] Welcome message failed for chatId={}: {}", chatId, e.getMessage());
+        }
     }
 
-    private String fallbackWelcome() {
-        return """
-                Assalomu alaykum. Men guruhlarda ishlayman.
-                Pastdagi tugmani bosib meni guruhingiga qo'shing 👇""";
-    }
+    // Helpers
 
     private boolean isAddressedToBot(Message msg, BotContext ctx) {
         return isDirectMention(msg.getText(), ctx)
@@ -302,12 +323,8 @@ public class TelegramUpdateListener {
     private boolean isAddressedToOtherBot(Message msg, BotContext ctx) {
         String myUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
 
-        // If the message directly mentions us, it's addressed to us — not to another bot.
-        // This handles the channel-linked discussion group case where the reply_to_message
-        // is a channel post whose sender appears as a bot (GroupAnonymousBot / Channel_Bot).
         if (msg.hasText() && msg.getText().contains("@" + myUsername)) return false;
 
-        // Text mentions a @bot that isn't us
         if (msg.hasText()) {
             String text = msg.getText();
             int atIndex = text.indexOf('@');
@@ -325,12 +342,9 @@ public class TelegramUpdateListener {
             }
         }
 
-        // Reply to a different bot's message — but ignore channel-post bots
-        // (GroupAnonymousBot, Channel_Bot) since those are just Telegram's mechanism
-        // for representing channel posts in linked discussion groups.
         if (msg.isReply() && msg.getReplyToMessage() != null) {
             var from = msg.getReplyToMessage().getFrom();
-            if (from != null && Boolean.TRUE.equals(from.getIsBot())) {
+            if (from != null && from.getIsBot()) {
                 String repliedUsername = from.getUserName();
                 if (repliedUsername != null
                         && !repliedUsername.equalsIgnoreCase(myUsername)
@@ -353,7 +367,7 @@ public class TelegramUpdateListener {
         if (!msg.isReply()) return false;
         Message replied = msg.getReplyToMessage();
         if (replied == null || replied.getFrom() == null) return false;
-        if (!Boolean.TRUE.equals(replied.getFrom().getIsBot())) return false;
+        if (!replied.getFrom().getIsBot()) return false;
         String repliedUsername = replied.getFrom().getUserName();
         if (repliedUsername == null) return false;
         String expectedUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
@@ -368,31 +382,6 @@ public class TelegramUpdateListener {
         String first = replied.getFrom().getFirstName();
         String last = replied.getFrom().getLastName();
         return (last != null && !last.isBlank()) ? first + " " + last : first;
-    }
-
-    private void touchActivity(Long chatId, String chatIdStr, Long userId,
-                               String sender, String username, BotContext ctx) {
-        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
-
-        if (isWhiteLabel) {
-            botRegistryService.touchGroupActive(ctx.registeredBotId());
-        } else {
-            groupService.touchLastActive(chatId);
-        }
-
-        redis.opsForValue().set(
-                contextBuffer.lastMessageKey(chatIdStr),
-                String.valueOf(Instant.now().getEpochSecond())
-        );
-
-        if (!isWhiteLabel) {
-            if (userId != null) {
-                memberKnowledgeService.upsertMember(
-                        chatId, userId, sender, username, null, null, null, null, null);
-            }
-            moodUpdateService.maybeUpdate(chatId, chatIdStr);
-            knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
-        }
     }
 
     private void handleMyChatMember(ChatMemberUpdated update, BotContext ctx) {

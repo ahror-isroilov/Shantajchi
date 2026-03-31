@@ -3,11 +3,7 @@ package uz.shantajchi.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
-import com.google.genai.types.Content;
-import com.google.genai.types.GenerateContentConfig;
-import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.Part;
-import com.google.genai.types.Schema;
+import com.google.genai.types.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -19,21 +15,20 @@ import uz.shantajchi.gemini.GeminiKeyPool;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Executors;
 
 /**
  * Decision engine for white-label business bots.
- *
+ * <p>
  * Two-pass per message:
- *
+ * <p>
  * Pass 1 — fast rule-based filter (synchronous, no I/O)
- *   Drops obvious noise: per-user cooldown, too-short messages,
- *   pure emoji, member-to-member side conversations.
- *
+ * Drops obvious noise: per-user cooldown, too-short messages,
+ * pure emoji, member-to-member side conversations.
+ * <p>
  * Pass 2 — Gemini lite intent classifier (virtual thread, non-blocking)
- *   Classifies intent: QUESTION / COMPLAINT / BUY_INTENT / CHIT_CHAT / IGNORE.
- *   Only QUESTION, COMPLAINT, and BUY_INTENT trigger a reply.
- *
+ * Classifies intent: QUESTION / COMPLAINT / BUY_INTENT / CHIT_CHAT / IGNORE.
+ * Only QUESTION, COMPLAINT, and BUY_INTENT trigger a reply.
+ * <p>
  * Note: Pass 2 is dispatched via Thread.ofVirtual() rather than @Async to
  * avoid Spring proxy self-invocation issues when calling from within the same bean.
  */
@@ -53,22 +48,22 @@ public class BusinessDecisionEngine {
     private static final int MIN_WORD_COUNT = 3;
 
     private static final String CLASSIFIER_SYSTEM = """
-            You are a relevance filter for a business\'s Telegram group bot.
+            You are a relevance filter for a business's Telegram group bot.
             A message arrived in the group. Decide if the bot should respond.
-
+            
             Respond if the message:
             - Asks about products, services, prices, availability, hours, or delivery
             - Expresses a complaint or problem the business should handle
-            - Shows purchase intent ("qancha", "buyurtma", "olsa bo\'ladimi", "how much", "can I order")
+            - Shows purchase intent ("qancha", "buyurtma", "olsa bo'ladimi", "how much", "can I order")
             - Asks a question a business representative would typically answer
             - Is addressed to the group generally in a way the bot could usefully answer
-
+            
             Do NOT respond if:
             - Members are clearly talking to each other about something unrelated to the business
             - It is a greeting between members with no question
             - It is pure banter, jokes, or reactions between members
             - The complaint or topic is unrelated to this business
-
+            
             Respond ONLY with valid JSON, no markdown:
             { "relevant": true, "intent": "QUESTION", "urgency": "NORMAL" }
             """;
@@ -117,7 +112,7 @@ public class BusinessDecisionEngine {
         }
 
         // Drop pure emoji / symbol lines — no alphabetic characters
-        if (!text.chars().anyMatch(Character::isLetter)) {
+        if (text.chars().noneMatch(Character::isLetter)) {
             log.debug("[BizDecision] Dropped emoji-only message in chat={}", chatId);
             return false;
         }
@@ -132,7 +127,7 @@ public class BusinessDecisionEngine {
         // Drop member-to-member replies (side conversations)
         if (msg.isReply() && msg.getReplyToMessage() != null) {
             var from = msg.getReplyToMessage().getFrom();
-            if (from != null && !Boolean.TRUE.equals(from.getIsBot())) {
+            if (from != null && !from.getIsBot()) {
                 log.debug("[BizDecision] Dropped member-to-member reply in chat={}", chatId);
                 return false;
             }
@@ -167,8 +162,8 @@ public class BusinessDecisionEngine {
 
             JsonNode json = objectMapper.readTree(raw.strip());
             boolean relevant = json.path("relevant").asBoolean(false);
-            String intent    = json.path("intent").asText("IGNORE");
-            String urgency   = json.path("urgency").asText("NORMAL");
+            String intent = json.path("intent").asText("IGNORE");
+            String urgency = json.path("urgency").asText("NORMAL");
 
             log.info("[BizDecision] chat={} intent={} urgency={} relevant={} text=\"{}\"",
                     chatId, intent, urgency, relevant, truncate(text, 60));
@@ -215,10 +210,10 @@ public class BusinessDecisionEngine {
                 .type("object")
                 .properties(Map.of(
                         "relevant", Schema.builder().type("boolean").build(),
-                        "intent",   Schema.builder().type("string")
+                        "intent", Schema.builder().type("string")
                                 .enum_(List.of("QUESTION", "COMPLAINT", "BUY_INTENT", "CHIT_CHAT", "IGNORE"))
                                 .build(),
-                        "urgency",  Schema.builder().type("string")
+                        "urgency", Schema.builder().type("string")
                                 .enum_(List.of("HIGH", "NORMAL", "LOW"))
                                 .build()
                 ))
@@ -227,7 +222,7 @@ public class BusinessDecisionEngine {
     }
 
     private boolean isUserInCooldown(String chatId, Long userId) {
-        return Boolean.TRUE.equals(redis.hasKey(cooldownKey(chatId, userId)));
+        return redis.hasKey(cooldownKey(chatId, userId));
     }
 
     private void setUserCooldown(String chatId, Long userId) {
