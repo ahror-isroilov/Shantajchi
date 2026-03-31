@@ -12,10 +12,10 @@ import java.util.List;
 
 /**
  * Generates and stores embeddings for knowledge base items using gemini-embedding-001.
- *
+ * <p>
  * Triggered on every upsertItem() call in BotKnowledgeService.
  * Runs async so it never adds latency to the admin API response.
- *
+ * <p>
  * The embedded text is "key: value" — combining both fields gives the
  * model enough semantic context to match against customer questions
  * that may reference either the label or the content.
@@ -59,7 +59,7 @@ public class KnowledgeEmbeddingService {
         try {
             String text = item.getItemKey() + ": " + item.getItemValue();
             float[] vector = embed(text, DOCUMENT_CONFIG);
-            itemRepo.updateEmbedding(item.getId(), toDoubleArray(vector));
+            itemRepo.updateEmbedding(item.getId(), toPgLiteral(vector));
             log.debug("[KBEmbed] Embedded item id={} bot={}", item.getId(), item.getRegisteredBotId());
         } catch (Exception e) {
             log.warn("[KBEmbed] Failed to embed item id={}: {}", item.getId(), e.getMessage());
@@ -80,7 +80,7 @@ public class KnowledgeEmbeddingService {
             EmbedContentResponse response = client.models.embedContent(embeddingModel, text, config);
             List<Float> values = response.embeddings()
                     .orElseThrow(() -> new IllegalStateException("Empty embedding response"))
-                    .get(0)
+                    .getFirst()
                     .values()
                     .orElseThrow(() -> new IllegalStateException("No values in embedding"));
 
@@ -98,9 +98,13 @@ public class KnowledgeEmbeddingService {
         }
     }
 
-    private double[] toDoubleArray(float[] floats) {
-        double[] result = new double[floats.length];
-        for (int i = 0; i < floats.length; i++) result[i] = floats[i];
-        return result;
+    private String toPgLiteral(float[] vector) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < vector.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(vector[i]);
+        }
+        sb.append(']');
+        return sb.toString();
     }
 }
