@@ -22,6 +22,8 @@ public class BotKnowledgeService {
 
     private final RegisteredBotRepository botRepo;
     private final BotKnowledgeItemRepository itemRepo;
+    private final KnowledgeEmbeddingService embeddingService;
+    private final SemanticKnowledgeRetriever semanticRetriever;
 
     @Transactional
     public RegisteredBot updatePersonaConfig(Long botId, Long ownerId,
@@ -53,7 +55,9 @@ public class BotKnowledgeService {
         item.setCategory(category);
         item.setItemValue(value);
         item.setActive(true);
-        return itemRepo.save(item);
+        BotKnowledgeItem saved = itemRepo.save(item);
+        embeddingService.embedItemAsync(saved);
+        return saved;
     }
 
     @Transactional
@@ -96,24 +100,50 @@ public class BotKnowledgeService {
         return counts;
     }
 
-    // ── Context block for Gemini injection ────────────────────────────────────
+    // Context block for Gemini injection
 
+    /**
+     * Semantic retrieval path — embeds the customer query, returns only the
+     * top-N most relevant items. Falls back to full injection if no embeddings
+     * exist yet for this bot.
+     */
+    @Transactional(readOnly = true)
+    public String buildKnowledgeBlock(Long registeredBotId, String customerQuery) {
+        if (customerQuery != null && !customerQuery.isBlank()
+                && semanticRetriever.hasEmbeddings(registeredBotId)) {
+            List<BotKnowledgeItem> relevant =
+                    semanticRetriever.findRelevant(registeredBotId, customerQuery);
+            if (!relevant.isEmpty()) {
+                return buildBlockFromItems(relevant);
+            }
+            log.debug("[KB] Semantic search returned nothing for bot={} — falling back to full KB",
+                    registeredBotId);
+        }
+        return buildKnowledgeBlock(registeredBotId);
+    }
+
+    /**
+     * Full injection path — used as fallback and for proactive/silence-waker messages
+     * where there is no customer query to embed.
+     */
     @Transactional(readOnly = true)
     public String buildKnowledgeBlock(Long registeredBotId) {
         List<BotKnowledgeItem> items = itemRepo.findByRegisteredBotIdAndActiveTrue(registeredBotId);
+        return buildBlockFromItems(items);
+    }
+
+    private String buildBlockFromItems(List<BotKnowledgeItem> items) {
         if (items.isEmpty()) return "";
 
         Map<KnowledgeCategory, List<BotKnowledgeItem>> byCategory = items.stream()
                 .collect(Collectors.groupingBy(BotKnowledgeItem::getCategory));
 
         StringBuilder sb = new StringBuilder("[KNOWLEDGE BASE]\n");
-
         appendCategory(sb, "Products & Services", byCategory.get(KnowledgeCategory.PRODUCT));
         appendCategory(sb, "Frequently Asked Questions", byCategory.get(KnowledgeCategory.FAQ));
         appendCategory(sb, "Policies", byCategory.get(KnowledgeCategory.POLICY));
         appendCategory(sb, "Working Hours", byCategory.get(KnowledgeCategory.HOURS));
         appendCategory(sb, "Contact Information", byCategory.get(KnowledgeCategory.CONTACT));
-
         sb.append("[END KNOWLEDGE BASE]");
         return sb.toString();
     }

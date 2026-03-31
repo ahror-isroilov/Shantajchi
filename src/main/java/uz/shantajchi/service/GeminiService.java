@@ -44,7 +44,7 @@ public class GeminiService {
                                                    String senderName, Long senderId,
                                                    String userMessage, BotContext ctx) {
         log.info("[Gemini] Reply. group={} sender={} user_id={}", groupId, senderName, senderId);
-        String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, ctx);
+        String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
@@ -77,9 +77,9 @@ public class GeminiService {
         String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget, ctx);
 
         String taskHint = reason != null
-                ? "\n\n[TASK — what to do right now]\n"
+                ? " [TASK — what to do right now]"
                   + resolveShortTask(reason, state)
-                  + "\n[END TASK]"
+                  + " [END TASK]"
                 : "";
 
         List<Content> contents = List.of(Content.builder()

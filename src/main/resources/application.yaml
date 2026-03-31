@@ -55,6 +55,11 @@ bot:
     rpm-limit: ${GEMINI_RPM_LIMIT:100}
     model-id: ${GEMINI_MODEL:gemini-3-flash-preview}
     lite-model: ${GEMINI_LITE_MODEL:gemini-3.1-flash-lite-preview}
+    embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+
+  knowledge:
+    similarity-threshold: ${KB_SIMILARITY_THRESHOLD:0.70}
+    top-n: ${KB_TOP_N:5}
 
   scheduler:
     silence-check-ms: 300000

@@ -29,4 +29,9 @@ public interface BotKnowledgeItemRepository extends JpaRepository<BotKnowledgeIt
     @Query("UPDATE BotKnowledgeItem k SET k.active = false " +
             "WHERE k.registeredBotId = :botId AND k.active = true")
     int deactivateAllForBot(@Param("botId") Long botId);
+
+    @Modifying
+    @Query(value = "UPDATE bot_knowledge_items SET embedding = ?2::vector WHERE id = ?1",
+            nativeQuery = true)
+    void updateEmbedding(Long id, double[] embedding);
 }

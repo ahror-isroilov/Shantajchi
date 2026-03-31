@@ -49,8 +49,8 @@ public class ContextAssemblyService {
     @Transactional(readOnly = true)
     public String assembleForReply(Long groupId, String chatId,
                                    String senderName, Long senderId,
-                                   BotContext ctx) {
-        return assemble(groupId, chatId, null, null, null, senderName, senderId, ctx);
+                                   String customerQuery, BotContext ctx) {
+        return assemble(groupId, chatId, null, null, null, senderName, senderId, customerQuery, ctx);
     }
 
     @Transactional(readOnly = true)
@@ -58,14 +58,14 @@ public class ContextAssemblyService {
                                        TriggerReason reason,
                                        ConversationState state,
                                        BotContext ctx) {
-        return assemble(groupId, chatId, reason, state, null, null, null, ctx);
+        return assemble(groupId, chatId, reason, state, null, null, null, null, ctx);
     }
 
     @Transactional(readOnly = true)
     public String assembleForMimicReply(Long groupId, String chatId,
                                         String mimicTarget,
                                         BotContext ctx) {
-        return assemble(groupId, chatId, null, null, mimicTarget, null, null, ctx);
+        return assemble(groupId, chatId, null, null, mimicTarget, null, null, null, ctx);
     }
 
     private String assemble(Long groupId, String chatId,
@@ -74,6 +74,7 @@ public class ContextAssemblyService {
                             String mimicTarget,
                             String senderName,
                             Long senderId,
+                            String customerQuery,
                             BotContext ctx) {
 
         boolean isBusiness = ctx != null && ctx.isBusinessPersona();
@@ -89,7 +90,8 @@ public class ContextAssemblyService {
                 String personaConfig = botKnowledgeService.buildPersonaConfigBlock(bot);
                 if (!personaConfig.isBlank()) sj.add(personaConfig);
             }
-            String knowledgeBlock = botKnowledgeService.buildKnowledgeBlock(ctx.registeredBotId());
+            String knowledgeBlock = botKnowledgeService.buildKnowledgeBlock(
+                    ctx.registeredBotId(), customerQuery);
             if (!knowledgeBlock.isBlank()) sj.add(knowledgeBlock);
         } else {
             String directives = directiveService.buildDirectiveBlock(groupId);
