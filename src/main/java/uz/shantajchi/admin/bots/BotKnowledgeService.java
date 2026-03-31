@@ -7,6 +7,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import uz.shantajchi.admin.bots.BotKnowledgeItem.KnowledgeCategory;
 
 import java.util.Arrays;
@@ -56,7 +58,12 @@ public class BotKnowledgeService {
         item.setItemValue(value);
         item.setActive(true);
         BotKnowledgeItem saved = itemRepo.save(item);
-        embeddingService.embedItemAsync(saved);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                embeddingService.embedItemAsync(saved);
+            }
+        });
         return saved;
     }
 
