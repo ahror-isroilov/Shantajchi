@@ -1,10 +1,9 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 
 ALTER TABLE bot_knowledge_items
-    ADD COLUMN embedding vector(3072);
+    ADD COLUMN embedding vector(768);
 
 CREATE INDEX idx_knowledge_embedding
     ON bot_knowledge_items
-        USING ivfflat (embedding vector_cosine_ops)
-    WITH (lists = 50)
+        USING hnsw (embedding vector_cosine_ops)
     WHERE active = true;

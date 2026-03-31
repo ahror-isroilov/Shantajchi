@@ -28,12 +28,16 @@ public class KnowledgeEmbeddingService {
     private final BotKnowledgeItemRepository itemRepo;
     private final String embeddingModel;
 
+    private static final int EMBEDDING_DIMENSIONS = 768;
+
     private static final EmbedContentConfig DOCUMENT_CONFIG = EmbedContentConfig.builder()
             .taskType("RETRIEVAL_DOCUMENT")
+            .outputDimensionality(EMBEDDING_DIMENSIONS)
             .build();
 
     private static final EmbedContentConfig QUERY_CONFIG = EmbedContentConfig.builder()
             .taskType("RETRIEVAL_QUERY")
+            .outputDimensionality(EMBEDDING_DIMENSIONS)
             .build();
 
     public KnowledgeEmbeddingService(
