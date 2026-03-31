@@ -1,6 +1,7 @@
 package uz.shantajchi.telegram;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.webapp.WebAppInfo;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.shantajchi.admin.bots.BotContext;
 import uz.shantajchi.admin.bots.BotRegistryService;
@@ -282,19 +284,15 @@ public class TelegramUpdateListener {
     }
 
     private void handleStart(Long chatId, Message msg, BotContext ctx) {
-        String botUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
         TelegramClient client = ctx != null && ctx.client() != null
                 ? ctx.client() : mainTelegramClient;
+        String welcomeText = getWelcomeText(ctx);
 
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboard(List.of(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
-                                .text("➕ Guruhga qo'shish")
-                                .url("https://t.me/" + botUsername + "?startgroup=true")
-                                .build(),
-                        InlineKeyboardButton.builder()
-                                .text("🖥 Dashboard")
-                                .url(dashboardUrl)
+                                .text("🖥 Dashboard ochish")
+                                .webApp(WebAppInfo.builder().url(dashboardUrl).build())
                                 .build()
                 )))
                 .build();
@@ -302,14 +300,24 @@ public class TelegramUpdateListener {
         try {
             client.execute(SendMessage.builder()
                     .chatId(chatId)
-                    .text("""
-                            Salom! Men Shantajor — guruhingizni jonlantiruvchi AI botman. \
-                            Meni guruhga qo'shing va sozlamalar uchun dashboard paneliga kiring.""")
+                    .text(welcomeText)
                     .replyMarkup(keyboard)
                     .build());
         } catch (Exception e) {
             log.warn("[Listener] Welcome message failed for chatId={}: {}", chatId, e.getMessage());
         }
+    }
+
+    private static @NonNull String getWelcomeText(BotContext ctx) {
+        String botName = ctx != null && ctx.effectiveName() != null
+                ? ctx.effectiveName() : "Shantajor";
+        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
+
+        return isWhiteLabel
+                ? "Salom! Men " + botName + " - sizning guruhingiz uchun AI yordamchiman."
+                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇"
+                : "Salom! Men Shantajor - guruhingizni jonlantiruvchi AI botman."
+                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇";
     }
 
     // Helpers
