@@ -6,7 +6,7 @@ plugins {
 
 group = "uz"
 version = "0.0.1-SNAPSHOT"
-description = "Shantajchi"
+description = "Zyrak"
 
 java {
     toolchain {

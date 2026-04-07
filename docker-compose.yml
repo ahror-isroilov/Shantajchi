@@ -1,7 +1,7 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: postgres-shantajchi
+    container_name: postgres-zyrak
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -12,14 +12,14 @@ services:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shantajchi} -d ${POSTGRES_DB:-shantajchi}" ]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zyrak} -d ${POSTGRES_DB:-zyrak}" ]
       interval: 10s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:alpine
-    container_name: redis-shantajchi
+    container_name: redis-zyrak
     command: [ "redis-server", "/etc/redis/redis.conf" ]
     ports:
       - "127.0.0.1:6375:6379"
@@ -37,7 +37,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    container_name: shantajchi-app
+    container_name: zyrak-app
     volumes:
       - ./docker/system-prompt.txt:/app/system-prompt.txt:ro
     env_file:

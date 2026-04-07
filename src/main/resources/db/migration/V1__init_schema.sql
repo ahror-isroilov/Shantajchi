@@ -14,7 +14,7 @@ CREATE TABLE group_config
 (
     id            BIGSERIAL PRIMARY KEY,
     group_id      BIGINT       NOT NULL UNIQUE REFERENCES groups (group_id) ON DELETE CASCADE,
-    bot_name      VARCHAR(100) NOT NULL DEFAULT 'Shantajchi',
+    bot_name      VARCHAR(100) NOT NULL DEFAULT 'Zyrak',
     base_mood     VARCHAR(50)  NOT NULL DEFAULT 'neutral',
     response_rate SMALLINT     NOT NULL DEFAULT 50 CHECK (response_rate BETWEEN 0 AND 100),
     custom_prompt TEXT,

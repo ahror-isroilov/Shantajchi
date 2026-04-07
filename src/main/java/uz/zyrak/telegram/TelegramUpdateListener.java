@@ -1,0 +1,431 @@
+package uz.zyrak.telegram;
+
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.NonNull;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMemberUpdated;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.objects.webapp.WebAppInfo;
+import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.zyrak.admin.bots.BotContext;
+import uz.zyrak.admin.bots.BotRegistryService;
+import uz.zyrak.admin.bots.PersonaTemplate;
+import uz.zyrak.bot.service.KnowledgeUpdateService;
+import uz.zyrak.bot.service.MemberKnowledgeService;
+import uz.zyrak.bot.service.MoodUpdateService;
+import uz.zyrak.bot.service.OwnerIntentClassifier;
+import uz.zyrak.group.GroupService;
+import uz.zyrak.service.*;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+@Slf4j
+@Component
+public class TelegramUpdateListener {
+
+    private final GroupService groupService;
+    private final OwnerIntentClassifier ownerIntentClassifier;
+    private final DecisionEngine decisionEngine;
+    private final BusinessDecisionEngine businessDecisionEngine;
+    private final BotResponseService botResponseService;
+    private final ChatContextBuffer contextBuffer;
+    private final MoodUpdateService moodUpdateService;
+    private final KnowledgeUpdateService knowledgeUpdateService;
+    private final MemberKnowledgeService memberKnowledgeService;
+    private final ConversationStateService conversationStateService;
+    private final StringRedisTemplate redis;
+    private final MediaPreprocessor mediaPreprocessor;
+    private final TelegramClient mainTelegramClient;
+    private final BotRegistryService botRegistryService;
+
+    @Value("${bot.telegram.username}")
+    private String mainBotUsername;
+
+    @Value("${app.dashboard-url:https://tglib.uz}")
+    private String dashboardUrl;
+
+
+    public TelegramUpdateListener(GroupService groupService,
+                                  OwnerIntentClassifier ownerIntentClassifier,
+                                  DecisionEngine decisionEngine,
+                                  BusinessDecisionEngine businessDecisionEngine,
+                                  BotResponseService botResponseService,
+                                  ChatContextBuffer contextBuffer,
+                                  MoodUpdateService moodUpdateService,
+                                  KnowledgeUpdateService knowledgeUpdateService,
+                                  MemberKnowledgeService memberKnowledgeService,
+                                  ConversationStateService conversationStateService,
+                                  StringRedisTemplate redis,
+                                  MediaPreprocessor mediaPreprocessor,
+                                  TelegramClient telegramClient,
+                                  BotRegistryService botRegistryService,
+                                  @Value("${bot.telegram.username}") String mainBotUsername) {
+        this.groupService = groupService;
+        this.ownerIntentClassifier = ownerIntentClassifier;
+        this.decisionEngine = decisionEngine;
+        this.businessDecisionEngine = businessDecisionEngine;
+        this.botResponseService = botResponseService;
+        this.contextBuffer = contextBuffer;
+        this.moodUpdateService = moodUpdateService;
+        this.knowledgeUpdateService = knowledgeUpdateService;
+        this.memberKnowledgeService = memberKnowledgeService;
+        this.conversationStateService = conversationStateService;
+        this.redis = redis;
+        this.mediaPreprocessor = mediaPreprocessor;
+        this.mainTelegramClient = telegramClient;
+        this.botRegistryService = botRegistryService;
+        this.mainBotUsername = mainBotUsername;
+    }
+
+    public void onUpdate(Update update) {
+        BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
+                null, PersonaTemplate.ZYRAK, null, null, mainTelegramClient);
+        onUpdate(update, ctx);
+    }
+
+    public void onUpdate(Update update, BotContext ctx) {
+        if (update.hasMyChatMember()) {
+            handleMyChatMember(update.getMyChatMember(), ctx);
+            return;
+        }
+
+        if (!update.hasMessage()) return;
+        Message msg = update.getMessage();
+        if (msg == null) return;
+
+        if (Boolean.TRUE.equals(msg.getIsAutomaticForward())) {
+            if (msg.hasText()) {
+                contextBuffer.push(String.valueOf(msg.getChatId()), "[Channel post]", msg.getText(), null);
+            }
+            return;
+        }
+
+        Long chatId = msg.getChatId();
+
+        if (chatId > 0) {
+            if (msg.hasText() && msg.getText().startsWith("/start")) {
+                handleStart(chatId, msg, ctx);
+            }
+            return;
+        }
+
+        if (ctx.isWhiteLabel()) {
+            onWhiteLabelMessage(msg, ctx);
+        } else {
+            onZyrakMessage(msg, ctx);
+        }
+    }
+
+    // White-label business bot message flow
+
+    private void onWhiteLabelMessage(Message msg, BotContext ctx) {
+        Long chatId = msg.getChatId();
+        String chatIdStr = String.valueOf(chatId);
+        String sender = resolveSenderName(msg);
+        String replyToName = resolveReplyToName(msg);
+
+        boolean hasText = msg.hasText();
+        boolean hasVoice = msg.hasVoice();
+        boolean hasPhoto = msg.hasPhoto();
+        if (!hasText && !hasVoice && !hasPhoto) return;
+
+        log.info("[Listener][WL] bot=@{} group={} sender={} hasText={} hasVoice={} hasPhoto={}",
+                ctx.botUsername(), chatId, sender, hasText, hasVoice, hasPhoto);
+
+        // Push to context buffer
+        handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
+
+        touchWhiteLabelActivity(chatId, chatIdStr);
+
+        // Direct mention or reply to bot — respond immediately, skip classifier
+        if (hasText && isDirectMention(msg.getText(), ctx)) {
+            log.info("[Listener][WL] Direct mention → handleDirectReply");
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        if (isReplyToBot(msg, ctx)) {
+            log.info("[Listener][WL] Reply to bot → handleDirectReply");
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        // Voice with caption — already handled by processVoiceSync
+        if (hasVoice || hasPhoto) return;
+
+        // Plain text — run through BusinessDecisionEngine classifier
+        log.info("[Listener][WL] Plain text → BusinessDecisionEngine");
+        businessDecisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+    }
+
+    // Zyrak main bot message flow
+
+    private void onZyrakMessage(Message msg, BotContext ctx) {
+        Long chatId = msg.getChatId();
+        String chatIdStr = String.valueOf(chatId);
+        String sender = resolveSenderName(msg);
+        String username = resolveUsername(msg);
+        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        String replyToName = resolveReplyToName(msg);
+
+        if (!groupService.isActiveGroup(chatId)) {
+            log.info("[Listener] Unregistered group {} — ignoring", chatId);
+            return;
+        }
+
+        boolean hasText = msg.hasText();
+        boolean hasVoice = msg.hasVoice();
+        boolean hasPhoto = msg.hasPhoto();
+        if (!hasText && !hasVoice && !hasPhoto) return;
+
+        // Owner directive check — Zyrak only
+        if (userId != null) {
+            Optional<Long> ownerId = groupService.getOwnerId(chatId);
+            if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg, ctx)) {
+                String textToClassify = hasVoice
+                        ? mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx)
+                        : msg.getText();
+
+                boolean wasDirective = ownerIntentClassifier.classify(
+                        chatId, userId, chatIdStr, textToClassify, botResponseService);
+
+                if (wasDirective) {
+                    log.info("[Listener] Owner directive handled — skipping normal flow");
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                    return;
+                }
+
+                if (hasVoice && textToClassify != null) {
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                    conversationStateService.maybeSnapshot(chatId, chatIdStr);
+                    decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+                    return;
+                }
+            }
+        }
+
+        // Push to context buffer
+        handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
+
+        touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+        conversationStateService.maybeSnapshot(chatId, chatIdStr);
+
+        if (hasVoice || hasPhoto) {
+            if (msg.getCaption() == null || msg.getCaption().isBlank()) {
+                decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+            }
+            return;
+        }
+
+        if (isDirectMention(msg.getText(), ctx)) {
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        if (isReplyToBot(msg, ctx)) {
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        if (isAddressedToOtherBot(msg, ctx)) {
+            decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+            return;
+        }
+
+        decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
+    }
+
+    private void handleHasVoice(Message msg, BotContext ctx, Long chatId, String chatIdStr, String sender, String replyToName, boolean hasVoice, boolean hasPhoto) {
+        if (hasVoice) {
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx);
+            if (transcription == null) {
+                contextBuffer.push(chatIdStr, sender, "[voice message]", replyToName);
+            }
+        } else if (hasPhoto) {
+            mediaPreprocessor.processImageAsync(msg, sender, chatId, ctx);
+        } else {
+            contextBuffer.push(chatIdStr, sender, msg.getText(), replyToName);
+        }
+    }
+
+    // Activity tracking
+
+    private void touchWhiteLabelActivity(Long chatId, String chatIdStr) {
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
+    }
+
+    private void touchZyrakActivity(Long chatId, String chatIdStr, Long userId,
+                                    String sender, String username) {
+        groupService.touchLastActive(chatId);
+        redis.opsForValue().set(
+                contextBuffer.lastMessageKey(chatIdStr),
+                String.valueOf(Instant.now().getEpochSecond())
+        );
+        if (userId != null) {
+            memberKnowledgeService.upsertMember(
+                    chatId, userId, sender, username, null, null, null, null, null);
+        }
+        moodUpdateService.maybeUpdate(chatId, chatIdStr);
+        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
+    }
+
+    private void handleStart(Long chatId, Message msg, BotContext ctx) {
+        TelegramClient client = ctx != null && ctx.client() != null
+                ? ctx.client() : mainTelegramClient;
+        String welcomeText = getWelcomeText(ctx);
+
+        InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
+                .keyboard(List.of(new InlineKeyboardRow(
+                        InlineKeyboardButton.builder()
+                                .text("Dashboardni ochish")
+                                .webApp(WebAppInfo.builder().url(dashboardUrl).build())
+                                .build()
+                )))
+                .build();
+
+        try {
+            client.execute(SendMessage.builder()
+                    .chatId(chatId)
+                    .text(welcomeText)
+                    .replyMarkup(keyboard)
+                    .build());
+        } catch (Exception e) {
+            log.warn("[Listener] Welcome message failed for chatId={}: {}", chatId, e.getMessage());
+        }
+    }
+
+    private static @NonNull String getWelcomeText(BotContext ctx) {
+        String botName = ctx != null && ctx.effectiveName() != null
+                ? ctx.effectiveName() : "Zyrak";
+        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
+
+        return isWhiteLabel
+                ? "Salom! Men " + botName + " - sizning guruhingiz uchun AI yordamchiman."
+                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇"
+                : "Salom! Men Zyrak - guruhingizni jonlantiruvchi AI botman."
+                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇";
+    }
+
+    // Helpers
+
+    private boolean isAddressedToBot(Message msg, BotContext ctx) {
+        return isDirectMention(msg.getText(), ctx)
+                || isDirectMention(msg.getCaption(), ctx)
+                || isReplyToBot(msg, ctx);
+    }
+
+    private boolean isAddressedToOtherBot(Message msg, BotContext ctx) {
+        String myUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+
+        if (msg.hasText() && msg.getText().contains("@" + myUsername)) return false;
+
+        if (msg.hasText()) {
+            String text = msg.getText();
+            int atIndex = text.indexOf('@');
+            while (atIndex >= 0) {
+                int end = atIndex + 1;
+                while (end < text.length() && (Character.isLetterOrDigit(text.charAt(end))
+                        || text.charAt(end) == '_')) {
+                    end++;
+                }
+                String mentioned = text.substring(atIndex + 1, end);
+                if (!mentioned.isEmpty() && !mentioned.equalsIgnoreCase(myUsername)) {
+                    return true;
+                }
+                atIndex = text.indexOf('@', end);
+            }
+        }
+
+        if (msg.isReply() && msg.getReplyToMessage() != null) {
+            var from = msg.getReplyToMessage().getFrom();
+            if (from != null && from.getIsBot()) {
+                String repliedUsername = from.getUserName();
+                return repliedUsername != null
+                        && !repliedUsername.equalsIgnoreCase(myUsername)
+                        && !repliedUsername.equalsIgnoreCase("GroupAnonymousBot")
+                        && !repliedUsername.equalsIgnoreCase("Channel_Bot");
+            }
+        }
+        return false;
+    }
+
+    private boolean isDirectMention(String text, BotContext ctx) {
+        if (text == null) return false;
+        String username = ctx != null ? ctx.botUsername() : mainBotUsername;
+        return text.contains("@" + username);
+    }
+
+    private boolean isReplyToBot(Message msg, BotContext ctx) {
+        if (!msg.isReply()) return false;
+        Message replied = msg.getReplyToMessage();
+        if (replied == null || replied.getFrom() == null) return false;
+        if (!replied.getFrom().getIsBot()) return false;
+        String repliedUsername = replied.getFrom().getUserName();
+        if (repliedUsername == null) return false;
+        String expectedUsername = ctx != null ? ctx.botUsername() : mainBotUsername;
+        return repliedUsername.equalsIgnoreCase(expectedUsername);
+    }
+
+    private String resolveReplyToName(Message msg) {
+        if (!msg.isReply()) return null;
+        Message replied = msg.getReplyToMessage();
+        if (replied == null || replied.getFrom() == null) return null;
+        if (replied.getFrom().getIsBot()) return null;
+        String first = replied.getFrom().getFirstName();
+        String last = replied.getFrom().getLastName();
+        return (last != null && !last.isBlank()) ? first + " " + last : first;
+    }
+
+    private void handleMyChatMember(ChatMemberUpdated update, BotContext ctx) {
+        ChatMember newStatus = update.getNewChatMember();
+        Chat chat = update.getChat();
+        Long addedBy = update.getFrom() != null ? update.getFrom().getId() : null;
+        String status = newStatus.getStatus();
+
+        log.info("[Listener] my_chat_member: group={} status={} whiteLabel={}",
+                chat.getId(), status, ctx != null && ctx.isWhiteLabel());
+
+        if (ctx != null && ctx.isWhiteLabel()) {
+            switch (status) {
+                case "member", "administrator" -> botRegistryService.handleBotAddedToGroup(
+                        ctx.registeredBotId(), chat.getId(), chat.getTitle());
+                case "left", "kicked" -> botRegistryService.handleBotRemovedFromGroup(ctx.registeredBotId());
+                default -> log.debug("[Listener] Unhandled member status for white-label: {}", status);
+            }
+        } else {
+            switch (status) {
+                case "member", "administrator" -> {
+                    if (addedBy != null) groupService.onBotAdded(chat, addedBy);
+                }
+                case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
+                default -> log.debug("[Listener] Unhandled member status: {}", status);
+            }
+        }
+    }
+
+    private String resolveSenderName(Message msg) {
+        if (msg.getFrom() == null) return "Unknown";
+        String first = msg.getFrom().getFirstName();
+        String last = msg.getFrom().getLastName();
+        return (last != null && !last.isBlank()) ? first + " " + last : first;
+    }
+
+    private String resolveUsername(Message msg) {
+        if (msg.getFrom() == null) return null;
+        return msg.getFrom().getUserName();
+    }
+}

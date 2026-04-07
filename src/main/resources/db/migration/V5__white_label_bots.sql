@@ -6,7 +6,7 @@ CREATE TABLE registered_bots
     bot_username      VARCHAR(100) NOT NULL,
     bot_name          VARCHAR(200) NOT NULL,
     webhook_secret    VARCHAR(64)  NOT NULL UNIQUE,
-    persona_template  VARCHAR(30)  NOT NULL DEFAULT 'SHANTAJOR',
+    persona_template  VARCHAR(30)  NOT NULL DEFAULT 'ZYRAK',
     personality       TEXT,
 
     group_id          BIGINT,
@@ -37,7 +37,7 @@ COMMENT ON COLUMN registered_bots.bot_token_enc IS
 COMMENT ON COLUMN registered_bots.webhook_secret IS
     'Random 32-char hex slug. Webhook URL: /webhook/{secret}. Registered with Telegram via setWebhook.';
 COMMENT ON COLUMN registered_bots.persona_template IS
-    'Persona type: SHANTAJOR | BUSINESS_ASSISTANT | COMMUNITY_MANAGER | CUSTOM';
+    'Persona type: ZYRAK | BUSINESS_ASSISTANT | COMMUNITY_MANAGER | CUSTOM';
 COMMENT ON COLUMN registered_bots.group_id IS
     'Telegram chat ID of the single group this bot is assigned to. Null until bot is added to a group.';
 COMMENT ON COLUMN registered_bots.onboarding_status IS

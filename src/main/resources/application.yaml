@@ -2,8 +2,8 @@ server:
   port: 6555
 spring:
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:postgres}:5432/${POSTGRES_DB:shantajchi}
-    username: ${POSTGRES_USER:shantajchi}
+    url: jdbc:postgresql://${POSTGRES_HOST:postgres}:5432/${POSTGRES_DB:zyrak}
+    username: ${POSTGRES_USER:zyrak}
     password: ${POSTGRES_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
