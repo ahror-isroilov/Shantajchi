@@ -42,7 +42,7 @@ admin:
 
 app:
   base-url: ${APP_BASE_URL}
-  dashboard-url: ${APP_DASHBOARD_URL:https://tglib.uz}
+  dashboard-url: ${APP_DASHBOARD_URL:https://admin.zyrak.uz}
 bot:
   system-prompt-file: /app/system-prompt.txt
   telegram:

@@ -52,7 +52,7 @@ public class TelegramUpdateListener {
     @Value("${bot.telegram.username}")
     private String mainBotUsername;
 
-    @Value("${app.dashboard-url:https://tglib.uz}")
+    @Value("${app.dashboard-url:https://admin.zyrak.uz}")
     private String dashboardUrl;
 
 
