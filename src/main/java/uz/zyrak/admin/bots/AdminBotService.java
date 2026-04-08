@@ -65,14 +65,13 @@ public class AdminBotService {
     @Transactional
     public RegisteredBotDto update(Long botId, UpdateBotRequest req, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
-        PersonaTemplate newPersona = req.personaTemplate();
-        if (newPersona == PersonaTemplate.CUSTOM) {
+        if (req.personaTemplate() == PersonaTemplate.CUSTOM) {
             planEnforcer.requireCustomPersona(principal);
-        } else if (newPersona != null && newPersona != PersonaTemplate.ZYRAK) {
+        } else if (req.personaTemplate() != null
+                && req.personaTemplate() != PersonaTemplate.ZYRAK) {
             planEnforcer.requirePersonaTypes(principal);
         }
-        // ZYRAK persona: always allowed regardless of plan
-        bot.setPersonaTemplate(newPersona);
+        bot.setPersonaTemplate(req.personaTemplate());
         botRepo.save(bot);
         return toSummaryDto(bot);
     }
@@ -81,19 +80,15 @@ public class AdminBotService {
     public RegisteredBotDetailDto updatePersonaConfig(Long botId,
                                                       UpdatePersonaConfigRequest req,
                                                       AdminUserDetails principal) {
-        RegisteredBot bot = requireAccessibleBot(botId, principal);
-        // Only enforce persona-types plan gate when the bot is a non-ZYRAK persona.
-        // ZYRAK (free tier default) can always save config (customInstructions, etc.).
-        if (bot.getPersonaTemplate() != PersonaTemplate.ZYRAK) {
-            planEnforcer.requirePersonaTypes(principal);
-        }
+        requireAccessibleBot(botId, principal);
+        planEnforcer.requirePersonaTypes(principal);
         Long ownerId = resolveOwnerId(botId, principal);
-        RegisteredBot updated = knowledgeService.updatePersonaConfig(
+        RegisteredBot bot = knowledgeService.updatePersonaConfig(
                 botId, ownerId,
                 req.communicationStyle(),
                 req.businessName(), req.businessDescription(),
                 req.escalationContact(), req.customInstructions());
-        return toDetailDto(updated);
+        return toDetailDto(bot);
     }
 
     public List<StyleOptionDto> getStyleOptions(PersonaTemplate personaTemplate) {
