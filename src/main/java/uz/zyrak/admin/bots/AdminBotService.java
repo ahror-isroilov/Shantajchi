@@ -19,10 +19,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminBotService {
 
-    private final BotRegistryService      registry;
+    private final BotRegistryService registry;
     private final RegisteredBotRepository botRepo;
-    private final BotKnowledgeService     knowledgeService;
-    private final PlanEnforcer            planEnforcer;
+    private final BotKnowledgeService knowledgeService;
+    private final PlanEnforcer planEnforcer;
 
     // ── List
 
@@ -57,7 +57,7 @@ public class AdminBotService {
                 && req.personaTemplate() != PersonaTemplate.ZYRAK) {
             planEnforcer.requirePersonaTypes(principal);
         }
-        Long ownerId = principal.isSuperAdmin() ? null : principal.getOwnerId();
+        Long ownerId = principal.isSuperAdmin() ? req.ownerId() : principal.getOwnerId();
         RegisteredBot bot = registry.register(ownerId, req.plainToken(), req.personaTemplate());
         return toSummaryDto(bot);
     }

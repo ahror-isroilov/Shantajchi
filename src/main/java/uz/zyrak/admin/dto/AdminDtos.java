@@ -198,6 +198,7 @@ public final class AdminDtos {
     }
 
     public record RegisterBotRequest(
+            Long ownerId,
             @NotBlank String plainToken,
             @NotNull PersonaTemplate personaTemplate
     ) {
