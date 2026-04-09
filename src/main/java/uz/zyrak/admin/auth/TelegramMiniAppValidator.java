@@ -19,10 +19,11 @@ import java.util.List;
 @Service
 public class TelegramMiniAppValidator {
 
+    private static final long MAX_AGE_SECONDS = 3600; // 1 hour recommended for security
     private static final String HMAC_ALGO = "HmacSHA256";
     private static final String WEB_APP_DATA = "WebAppData";
 
-    private final byte[] secretKey;        // This will be the derived key (HMAC of botToken)
+    private final byte[] secretKey;  // HMAC(bot_token, "WebAppData")
     private final ObjectMapper objectMapper;
 
     public TelegramMiniAppValidator(
@@ -30,8 +31,7 @@ public class TelegramMiniAppValidator {
             ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
 
-        // CORRECT derivation:
-        // secretKey = HMAC-SHA256(botToken, "WebAppData")
+        // Correct secret key: HMAC-SHA256("WebAppData" as key, botToken as data)
         this.secretKey = hmac(
                 WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),   // key
                 botToken.getBytes(StandardCharsets.UTF_8)        // data
@@ -51,16 +51,13 @@ public class TelegramMiniAppValidator {
             if (eqIndex < 0) continue;
 
             String key = part.substring(0, eqIndex);
-            String rawValue = part.substring(eqIndex + 1);
-
-            // IMPORTANT: Do NOT decode values for the data_check_string!
-            // Use the raw (percent-encoded) value as it appears in the query string.
-            String valueForCheck = rawValue;                    // ← changed
+            String rawValue = part.substring(eqIndex + 1);   // raw, possibly percent-encoded
 
             if ("hash".equals(key)) {
-                receivedHash = URLDecoder.decode(rawValue, StandardCharsets.UTF_8); // only hash can be decoded for comparison
+                receivedHash = URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
             } else if (!"signature".equals(key)) {
-                dataFields.add(new String[]{key, valueForCheck});
+                // Use RAW value for data_check_string (do NOT decode here)
+                dataFields.add(new String[]{key, rawValue});
             }
         }
 
@@ -68,10 +65,10 @@ public class TelegramMiniAppValidator {
             throw new IllegalArgumentException("Missing hash in initData");
         }
 
-        // Sort by key
+        // Sort by key alphabetically
         dataFields.sort((a, b) -> a[0].compareTo(b[0]));
 
-        // Build data_check_string using raw values (no decoding)
+        // Build data_check_string with RAW values
         String dataCheckString = dataFields.stream()
                 .map(p -> p[0] + "=" + p[1])
                 .reduce((a, b) -> a + "\n" + b)
@@ -79,34 +76,33 @@ public class TelegramMiniAppValidator {
 
         verifyHash(dataCheckString, receivedHash);
 
-        // For user extraction, we DO need to decode the "user" field
-        String userJsonEncoded = dataFields.stream()
+        // Now decode the user field for JSON parsing
+        String userRaw = dataFields.stream()
                 .filter(p -> "user".equals(p[0]))
                 .map(p -> p[1])
                 .findFirst()
-                .orElse(null);
+                .orElseThrow(() -> new IllegalArgumentException("Missing user field"));
 
-        if (userJsonEncoded == null) {
-            throw new IllegalArgumentException("Missing user field");
-        }
-
-        String userJson = URLDecoder.decode(userJsonEncoded, StandardCharsets.UTF_8);
+        String userJson = URLDecoder.decode(userRaw, StandardCharsets.UTF_8);
         return extractUser(userJson);
     }
 
     private void verifyHash(String dataCheckString, String receivedHash) {
-        String calculatedHash = hmacHex(dataCheckString.getBytes(StandardCharsets.UTF_8), secretKey);
+        byte[] dataBytes = dataCheckString.getBytes(StandardCharsets.UTF_8);
+        String calculatedHash = hmacHex(dataBytes, secretKey);
 
         if (!MessageDigest.isEqual(
                 calculatedHash.getBytes(StandardCharsets.UTF_8),
                 receivedHash.getBytes(StandardCharsets.UTF_8))) {
-            log.error("Hash mismatch! Calculated: {}, Received: {}", calculatedHash, receivedHash);
-            log.error("Data check string was:\n{}", dataCheckString); // helpful for debugging
+
+            log.error("Hash mismatch!");
+            log.error("Calculated: {}", calculatedHash);
+            log.error("Received:   {}", receivedHash);
+            log.error("Data check string:\n{}", dataCheckString);
             throw new IllegalArgumentException("Invalid hash");
         }
 
-        // Optional: check age
-        // You can parse auth_date and reject if too old
+        log.info("Telegram Mini App initData validated successfully");
     }
 
     private MiniAppUser extractUser(String userJson) {
@@ -119,7 +115,7 @@ public class TelegramMiniAppValidator {
                     node.path("username").asText(null)
             );
         } catch (Exception e) {
-            throw new IllegalArgumentException("Failed to parse user data", e);
+            throw new IllegalArgumentException("Failed to parse user JSON: " + userJson, e);
         }
     }
 
@@ -129,11 +125,11 @@ public class TelegramMiniAppValidator {
             mac.init(new SecretKeySpec(key, HMAC_ALGO));
             return mac.doFinal(data);
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            throw new RuntimeException("HMAC computation failed", e);
         }
     }
 
     private static String hmacHex(byte[] data, byte[] key) {
-        return HexFormat.of().formatHex(hmac(key, data));   // note: hmac(key, data) order
+        return HexFormat.of().formatHex(hmac(key, data));
     }
 }
