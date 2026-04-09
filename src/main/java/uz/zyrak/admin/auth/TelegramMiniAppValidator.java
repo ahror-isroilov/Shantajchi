@@ -12,30 +12,35 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.List;
 
 /**
  * Validates Telegram Mini App initData and extracts the user payload.
- *
+ * <p>
  * Key difference from TelegramAuthVerifier (widget):
- *   Widget:   secretKey = SHA-256(botToken)
- *   Mini App: secretKey = HMAC-SHA256("WebAppData", botToken)
- *
+ * Widget:   secretKey = SHA-256(botToken)
+ * Mini App: secretKey = HMAC-SHA256("WebAppData", botToken)
+ * <p>
+ * IMPORTANT — data check string construction:
+ * The raw key=value pairs (with values still URL-encoded) are sorted
+ * alphabetically and joined with "\n". Only the hash field is excluded.
+ * Values are NOT URL-decoded before building the check string.
+ * The "user" field value in initData is URL-encoded JSON — it must stay
+ * encoded in the check string, exactly as received from Telegram.
+ * <p>
  * Per Telegram docs: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  */
 @Slf4j
 @Service
 public class TelegramMiniAppValidator {
 
-    private static final long   MAX_AGE_SECONDS = 600;
-    private static final String HMAC_ALGO       = "HmacSHA256";
-    private static final String WEB_APP_DATA    = "WebAppData";
+    private static final long MAX_AGE_SECONDS = 600;
+    private static final String HMAC_ALGO = "HmacSHA256";
+    private static final String WEB_APP_DATA = "WebAppData";
 
-    private final byte[]       secretKey;
+    private final byte[] secretKey;
     private final ObjectMapper objectMapper;
 
     public TelegramMiniAppValidator(
@@ -43,11 +48,12 @@ public class TelegramMiniAppValidator {
             ObjectMapper objectMapper
     ) {
         this.objectMapper = objectMapper;
-        this.secretKey    = hmac(WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),
+        this.secretKey = hmac(WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),
                 botToken.getBytes(StandardCharsets.UTF_8));
     }
 
-    public record MiniAppUser(Long id, String firstName, String lastName, String username) {}
+    public record MiniAppUser(Long id, String firstName, String lastName, String username) {
+    }
 
     /**
      * Validates initData, checks auth_date freshness, and returns the extracted user.
@@ -55,37 +61,82 @@ public class TelegramMiniAppValidator {
      * @throws IllegalArgumentException if the signature is invalid or data is expired
      */
     public MiniAppUser validateAndExtract(String initData) {
-        Map<String, String> params = parseParams(initData);
+        // Split raw pairs — values stay URL-encoded at this stage
+        List<String[]> rawPairs = splitRaw(initData);
 
-        String hash = params.remove("hash");
+        // Extract hash from raw pairs (it is a plain hex string, no encoding)
+        String hash = null;
+        List<String[]> dataFields = new ArrayList<>();
+        for (String[] pair : rawPairs) {
+            if ("hash".equals(pair[0])) {
+                hash = pair[1];
+            } else {
+                dataFields.add(pair);
+            }
+        }
+
         if (hash == null || hash.isBlank()) {
             throw new IllegalArgumentException("Telegram Mini App data is invalid: missing hash");
         }
 
-        verifyAge(params);
-        verifyHash(params, hash);
+        // Build data check string from raw (still URL-encoded) key=value pairs, sorted by key
+        dataFields.sort((a, b) -> a[0].compareTo(b[0]));
+        String dataCheckString = dataFields.stream()
+                .map(p -> p[0] + "=" + p[1])
+                .reduce((a, b) -> a + "\n" + b)
+                .orElse("");
 
-        return extractUser(params.get("user"));
+        verifyHash(dataCheckString, hash);
+
+        // Now URL-decode values for auth_date check and user extraction
+        String authDateRaw = findDecoded(dataFields, "auth_date");
+        String userRaw = findDecoded(dataFields, "user");
+
+        verifyAge(authDateRaw);
+        return extractUser(userRaw);
     }
 
-    // Parse URL-encoded key=value pairs
+    // Split initData into raw key=value pairs without URL-decoding values
 
-    private Map<String, String> parseParams(String initData) {
-        Map<String, String> params = new LinkedHashMap<>();
+    private List<String[]> splitRaw(String initData) {
+        List<String[]> pairs = new ArrayList<>();
         for (String part : initData.split("&")) {
             int eq = part.indexOf('=');
             if (eq < 0) continue;
-            String key   = URLDecoder.decode(part.substring(0, eq),  StandardCharsets.UTF_8);
-            String value = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
-            params.put(key, value);
+            String key = part.substring(0, eq);   // keys are plain ASCII
+            String rawValue = part.substring(eq + 1);  // value stays encoded
+            pairs.add(new String[]{key, rawValue});
         }
-        return params;
+        return pairs;
+    }
+
+    // Find a field value in raw pairs and URL-decode it
+
+    private String findDecoded(List<String[]> pairs, String key) {
+        for (String[] pair : pairs) {
+            if (key.equals(pair[0])) {
+                return URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+            }
+        }
+        return null;
+    }
+
+    // Verify HMAC
+
+    private void verifyHash(String dataCheckString, String receivedHash) {
+        String expected = hmacHex(dataCheckString.getBytes(StandardCharsets.UTF_8), secretKey);
+
+        if (!MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                receivedHash.getBytes(StandardCharsets.UTF_8))) {
+            log.warn("[MiniApp] Hash mismatch");
+            throw new IllegalArgumentException("Telegram Mini App data is invalid");
+        }
     }
 
     // Verify auth_date not older than MAX_AGE_SECONDS
 
-    private void verifyAge(Map<String, String> params) {
-        String authDateStr = params.get("auth_date");
+    private void verifyAge(String authDateStr) {
         if (authDateStr == null) {
             throw new IllegalArgumentException("Telegram Mini App data is invalid: missing auth_date");
         }
@@ -97,26 +148,7 @@ public class TelegramMiniAppValidator {
         }
     }
 
-    // Build data_check_string (sorted keys, join with \n), HMAC, compare
-
-    private void verifyHash(Map<String, String> params, String receivedHash) {
-        String dataCheckString = params.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(e -> e.getKey() + "=" + e.getValue())
-                .reduce((a, b) -> a + "\n" + b)
-                .orElse("");
-
-        String expected = hmacHex(dataCheckString.getBytes(StandardCharsets.UTF_8), secretKey);
-
-        if (!MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                receivedHash.getBytes(StandardCharsets.UTF_8))) {
-            log.warn("[MiniApp] Hash mismatch");
-            throw new IllegalArgumentException("Telegram Mini App data is invalid");
-        }
-    }
-
-    // Parse user JSON from the "user" field
+    // Parse user JSON from the URL-decoded "user" field
 
     private MiniAppUser extractUser(String userJson) {
         if (userJson == null || userJson.isBlank()) {
@@ -124,10 +156,10 @@ public class TelegramMiniAppValidator {
         }
         try {
             JsonNode node = objectMapper.readTree(userJson);
-            Long   id        = node.get("id").asLong();
+            Long id = node.get("id").asLong();
             String firstName = node.path("first_name").asText(null);
-            String lastName  = node.path("last_name").asText(null);
-            String username  = node.path("username").asText(null);
+            String lastName = node.path("last_name").asText(null);
+            String username = node.path("username").asText(null);
             return new MiniAppUser(id, firstName, lastName, username);
         } catch (Exception e) {
             throw new IllegalArgumentException("Telegram Mini App data is invalid: cannot parse user");
