@@ -1,6 +1,7 @@
 package uz.zyrak.admin.bots;
 
 import jakarta.validation.Valid;
+import org.springframework.web.multipart.MultipartFile;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -132,5 +133,29 @@ public class AdminBotController {
             @AuthenticationPrincipal AdminUserDetails principal) {
         botService.deleteKnowledgeItem(botId, itemId, principal);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{botId}/knowledge/import")
+    public ResponseEntity<StartImportResponse> startImport(
+            @PathVariable Long botId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "defaultCategory", required = false)
+            uz.zyrak.admin.bots.BotKnowledgeItem.KnowledgeCategory defaultCategory,
+            @AuthenticationPrincipal AdminUserDetails principal) throws Exception {
+        if (file.isEmpty()) {
+            return ResponseEntity.badRequest().build();
+        }
+        String jobId = botService.startKnowledgeImport(
+                botId, file.getBytes(),
+                file.getOriginalFilename(), defaultCategory, principal);
+        return ResponseEntity.accepted().body(new StartImportResponse(jobId));
+    }
+
+    @GetMapping("/{botId}/knowledge/import/{jobId}")
+    public ResponseEntity<ImportJobStatusDto> getImportStatus(
+            @PathVariable Long botId,
+            @PathVariable String jobId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.getImportStatus(jobId, principal));
     }
 }

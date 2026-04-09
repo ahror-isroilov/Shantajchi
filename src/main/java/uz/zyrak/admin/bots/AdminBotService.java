@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos.*;
 import uz.zyrak.admin.subscription.PlanEnforcer;
+import uz.zyrak.admin.subscription.SubscriptionPlan;
+import uz.zyrak.admin.subscription.SubscriptionService;
 
 import java.util.List;
 import java.util.Map;
@@ -22,9 +24,11 @@ public class AdminBotService {
     private final BotRegistryService registry;
     private final RegisteredBotRepository botRepo;
     private final BotKnowledgeService knowledgeService;
+    private final KnowledgeImportService importService;
     private final PlanEnforcer planEnforcer;
+    private final SubscriptionService subscriptionService;
 
-    // ── List
+    // List
 
     @Transactional(readOnly = true)
     public List<RegisteredBotDto> listBots(AdminUserDetails principal, boolean includeInactive) {
@@ -41,50 +45,78 @@ public class AdminBotService {
         return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());
     }
 
-    // ── Detail
+    // Detail
 
     @Transactional(readOnly = true)
     public RegisteredBotDetailDto getDetail(Long botId, AdminUserDetails principal) {
         return toDetailDto(requireAccessibleBot(botId, principal));
     }
 
+    // Register
+
     @Transactional
     public RegisteredBotDto register(RegisterBotRequest req, AdminUserDetails principal) {
-        planEnforcer.requireBotSlot(principal);
-        if (req.personaTemplate() == PersonaTemplate.CUSTOM) {
-            planEnforcer.requireCustomPersona(principal);
-        } else if (req.personaTemplate() != null
-                && req.personaTemplate() != PersonaTemplate.ZYRAK) {
-            planEnforcer.requirePersonaTypes(principal);
-        }
         Long ownerId = principal.isSuperAdmin() ? req.ownerId() : principal.getOwnerId();
+
+        if (!principal.isSuperAdmin()) {
+            planEnforcer.requireBotSlot(principal);
+            if (req.personaTemplate() == PersonaTemplate.CUSTOM) {
+                planEnforcer.requireCustomPersona(principal);
+            } else if (req.personaTemplate() != null
+                    && req.personaTemplate() != PersonaTemplate.ZYRAK) {
+                planEnforcer.requirePersonaTypes(principal);
+            }
+        }
+
         RegisteredBot bot = registry.register(ownerId, req.plainToken(), req.personaTemplate());
+
+        if (principal.isSuperAdmin() && ownerId != null) {
+            long botCount = botRepo.countByOwnerIdAndActiveTrue(ownerId);
+            SubscriptionPlan needed = botCount <= 1 ? SubscriptionPlan.BUSINESS : SubscriptionPlan.ENTERPRISE;
+            subscriptionService.autoUpgradeIfNeeded(ownerId, needed,
+                    "Auto-upgraded by super admin: bot registered (" + botCount + " active total)");
+        }
+
         return toSummaryDto(bot);
     }
+
+    // Update persona template
 
     @Transactional
     public RegisteredBotDto update(Long botId, UpdateBotRequest req, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
         PersonaTemplate newPersona = req.personaTemplate();
-        if (newPersona == PersonaTemplate.CUSTOM) {
-            planEnforcer.requireCustomPersona(principal);
-        } else if (newPersona != null && newPersona != PersonaTemplate.ZYRAK) {
-            planEnforcer.requirePersonaTypes(principal);
+
+        if (!principal.isSuperAdmin()) {
+            if (newPersona == PersonaTemplate.CUSTOM) {
+                planEnforcer.requireCustomPersona(principal);
+            } else if (newPersona != null && newPersona != PersonaTemplate.ZYRAK) {
+                planEnforcer.requirePersonaTypes(principal);
+            }
         }
-        // ZYRAK persona: always allowed regardless of plan
+
         bot.setPersonaTemplate(newPersona);
         botRepo.save(bot);
+
+        if (principal.isSuperAdmin() && bot.getOwnerId() != null) {
+            SubscriptionPlan needed = requiredPlanForPersona(newPersona);
+            if (needed != null) {
+                subscriptionService.autoUpgradeIfNeeded(bot.getOwnerId(), needed,
+                        "Auto-upgraded by super admin: persona set to " + newPersona);
+            }
+        }
+
         return toSummaryDto(bot);
     }
+
+    // Update persona config
 
     @Transactional
     public RegisteredBotDetailDto updatePersonaConfig(Long botId,
                                                       UpdatePersonaConfigRequest req,
                                                       AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
-        // Only enforce persona-types plan gate when the bot is a non-ZYRAK persona.
-        // ZYRAK (free tier default) can always save config (customInstructions, etc.).
-        if (bot.getPersonaTemplate() != PersonaTemplate.ZYRAK) {
+        if (!principal.isSuperAdmin() && bot.getPersonaTemplate() != PersonaTemplate.ZYRAK) {
             planEnforcer.requirePersonaTypes(principal);
         }
         Long ownerId = resolveOwnerId(botId, principal);
@@ -96,11 +128,15 @@ public class AdminBotService {
         return toDetailDto(updated);
     }
 
+    // Style options
+
     public List<StyleOptionDto> getStyleOptions(PersonaTemplate personaTemplate) {
         return CommunicationStyle.forPersona(personaTemplate).stream()
                 .map(s -> new StyleOptionDto(s.name(), s.getDisplayName()))
                 .collect(Collectors.toList());
     }
+
+    // Knowledge base
 
     @Transactional(readOnly = true)
     public KnowledgeSummaryDto getKnowledgeSummary(Long botId, AdminUserDetails principal) {
@@ -125,7 +161,7 @@ public class AdminBotService {
         var result = knowledgeService.listItemsByCategory(botId, ownerId, category, page, size);
         List<KnowledgeItemDto> content = result.getContent().stream()
                 .map(i -> new KnowledgeItemDto(i.getId(), i.getCategory().name(),
-                        i.getItemKey(), i.getItemValue()))
+                        i.getItemKey(), i.getItemValue(), i.getExpiresAt(), i.getSource().name()))
                 .collect(Collectors.toList());
         return new PageDto<>(content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
@@ -136,19 +172,25 @@ public class AdminBotService {
                                                 UpsertKnowledgeItemRequest req,
                                                 AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
+        planEnforcer.requireKnowledgeBase(principal);
         Long ownerId = resolveOwnerId(botId, principal);
-        BotKnowledgeItem item = knowledgeService.upsertItem(
-                botId, ownerId, req.category(), req.itemKey(), req.itemValue());
+        BotKnowledgeItem item = knowledgeService.upsertItemWithExpiry(
+                botId, ownerId, req.category(), req.itemKey(), req.itemValue(),
+                req.expiresAt(), BotKnowledgeItem.KnowledgeSource.MANUAL);
         return new KnowledgeItemDto(item.getId(), item.getCategory().name(),
-                item.getItemKey(), item.getItemValue());
+                item.getItemKey(), item.getItemValue(),
+                item.getExpiresAt(), item.getSource().name());
     }
 
     @Transactional
     public void deleteKnowledgeItem(Long botId, Long itemId, AdminUserDetails principal) {
         requireAccessibleBot(botId, principal);
+        planEnforcer.requireKnowledgeBase(principal);
         Long ownerId = resolveOwnerId(botId, principal);
         knowledgeService.deleteItem(botId, ownerId, itemId);
     }
+
+    // Lifecycle
 
     @Transactional
     public void deactivate(Long botId, AdminUserDetails principal) {
@@ -158,9 +200,22 @@ public class AdminBotService {
 
     @Transactional
     public RegisteredBotDto reactivate(Long botId, AdminUserDetails principal) {
-        requireAnyBot(botId, principal);
-        RegisteredBot bot = registry.reactivate(botId, resolveOwnerIdAny(botId, principal));
-        return toSummaryDto(bot);
+        RegisteredBot bot = requireAnyBot(botId, principal);
+
+        if (!principal.isSuperAdmin()) {
+            planEnforcer.requireBotSlot(principal);
+        }
+
+        RegisteredBot reactivated = registry.reactivate(botId, resolveOwnerIdAny(botId, principal));
+
+        if (principal.isSuperAdmin() && bot.getOwnerId() != null) {
+            long botCount = botRepo.countByOwnerIdAndActiveTrue(bot.getOwnerId());
+            SubscriptionPlan needed = botCount <= 1 ? SubscriptionPlan.BUSINESS : SubscriptionPlan.ENTERPRISE;
+            subscriptionService.autoUpgradeIfNeeded(bot.getOwnerId(), needed,
+                    "Auto-upgraded by super admin: bot reactivated (" + botCount + " active total)");
+        }
+
+        return toSummaryDto(reactivated);
     }
 
     @Transactional
@@ -168,6 +223,8 @@ public class AdminBotService {
         requireAnyBot(botId, principal);
         registry.deletePermanently(botId, resolveOwnerIdAny(botId, principal));
     }
+
+    // Setup & verify
 
     public SetupInstructionsResponse getSetupInstructions(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
@@ -200,7 +257,16 @@ public class AdminBotService {
         );
     }
 
-    // ── Fix instructions
+    // Helpers
+
+    private SubscriptionPlan requiredPlanForPersona(PersonaTemplate persona) {
+        if (persona == null) return null;
+        return switch (persona) {
+            case CUSTOM -> SubscriptionPlan.ENTERPRISE;
+            case BUSINESS_ASSISTANT, COMMUNITY_MANAGER -> SubscriptionPlan.BUSINESS;
+            case ZYRAK -> null;
+        };
+    }
 
     private List<String> buildFixSteps(RegisteredBot bot) {
         if (bot.isHealthy() || bot.isPending()) return List.of();
@@ -213,8 +279,6 @@ public class AdminBotService {
                 "Click 'Re-check' below to confirm"
         );
     }
-
-    // ── Mappers
 
     private RegisteredBotDto toSummaryDto(RegisteredBot bot) {
         return new RegisteredBotDto(
@@ -253,7 +317,25 @@ public class AdminBotService {
         );
     }
 
-    // ── Access guards
+    // Knowledge import
+
+    public String startKnowledgeImport(Long botId, byte[] fileBytes, String filename,
+                                       BotKnowledgeItem.KnowledgeCategory defaultCategory,
+                                       AdminUserDetails principal) {
+        requireAccessibleBot(botId, principal);
+        planEnforcer.requireKnowledgeBase(principal);
+        Long ownerId = resolveOwnerId(botId, principal);
+        return importService.startImport(botId, ownerId, fileBytes, filename, defaultCategory);
+    }
+
+    public ImportJobStatusDto getImportStatus(
+            String jobId, AdminUserDetails principal) {
+        ImportJobStatusDto status = importService.getStatus(jobId);
+        if (status == null) throw new java.util.NoSuchElementException("Import job not found: " + jobId);
+        return status;
+    }
+
+    // Access guards
 
     private RegisteredBot requireAccessibleBot(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = botRepo.findById(botId)

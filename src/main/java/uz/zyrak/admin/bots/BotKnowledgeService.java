@@ -5,12 +5,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import uz.zyrak.admin.bots.BotKnowledgeItem.KnowledgeCategory;
+import uz.zyrak.admin.bots.BotKnowledgeItem.KnowledgeSource;
 
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +50,24 @@ public class BotKnowledgeService {
     public BotKnowledgeItem upsertItem(Long botId, Long ownerId,
                                        KnowledgeCategory category,
                                        String key, String value) {
-        requireOwnedBot(botId, ownerId);
+        return upsertItemInternal(botId, ownerId, category, key, value, null, KnowledgeSource.MANUAL);
+    }
+
+    @Transactional
+    public BotKnowledgeItem upsertItemWithExpiry(Long botId, Long ownerId,
+                                                 KnowledgeCategory category,
+                                                 String key, String value,
+                                                 OffsetDateTime expiresAt,
+                                                 KnowledgeSource source) {
+        return upsertItemInternal(botId, ownerId, category, key, value, expiresAt, source);
+    }
+
+    private BotKnowledgeItem upsertItemInternal(Long botId, Long ownerId,
+                                                KnowledgeCategory category,
+                                                String key, String value,
+                                                OffsetDateTime expiresAt,
+                                                KnowledgeSource source) {
+        if (ownerId != null) requireOwnedBot(botId, ownerId);
         BotKnowledgeItem item = itemRepo.findByRegisteredBotIdAndItemKey(botId, key)
                 .orElseGet(() -> BotKnowledgeItem.builder()
                         .registeredBotId(botId)
@@ -57,6 +77,8 @@ public class BotKnowledgeService {
         item.setCategory(category);
         item.setItemValue(value);
         item.setActive(true);
+        item.setExpiresAt(expiresAt);
+        item.setSource(source != null ? source : KnowledgeSource.MANUAL);
         BotKnowledgeItem saved = itemRepo.save(item);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -82,7 +104,7 @@ public class BotKnowledgeService {
     @Transactional(readOnly = true)
     public List<BotKnowledgeItem> listItems(Long botId, Long ownerId) {
         requireOwnedBot(botId, ownerId);
-        return itemRepo.findByRegisteredBotIdAndActiveTrue(botId);
+        return itemRepo.findActiveNonExpired(botId, OffsetDateTime.now());
     }
 
     @Transactional(readOnly = true)
@@ -101,19 +123,20 @@ public class BotKnowledgeService {
                 .collect(Collectors.toMap(
                         row -> (KnowledgeCategory) row[0],
                         row -> (Long) row[1]));
-        // Ensure all categories are present even if count is 0
         Arrays.stream(KnowledgeCategory.values())
                 .forEach(cat -> counts.putIfAbsent(cat, 0L));
         return counts;
     }
 
+    @Scheduled(cron = "0 0 2 * * *")
+    @Transactional
+    public void deactivateExpiredItems() {
+        int count = itemRepo.deactivateExpired(OffsetDateTime.now());
+        if (count > 0) log.info("[KB] Deactivated {} expired knowledge items", count);
+    }
+
     // Context block for Gemini injection
 
-    /**
-     * Semantic retrieval path — embeds the customer query, returns only the
-     * top-N most relevant items. Falls back to full injection if no embeddings
-     * exist yet for this bot.
-     */
     @Transactional(readOnly = true)
     public String buildKnowledgeBlock(Long registeredBotId, String customerQuery) {
         if (customerQuery != null && !customerQuery.isBlank()
@@ -129,13 +152,9 @@ public class BotKnowledgeService {
         return buildKnowledgeBlock(registeredBotId);
     }
 
-    /**
-     * Full injection path — used as fallback and for proactive/silence-waker messages
-     * where there is no customer query to embed.
-     */
     @Transactional(readOnly = true)
     public String buildKnowledgeBlock(Long registeredBotId) {
-        List<BotKnowledgeItem> items = itemRepo.findByRegisteredBotIdAndActiveTrue(registeredBotId);
+        List<BotKnowledgeItem> items = itemRepo.findActiveNonExpired(registeredBotId, OffsetDateTime.now());
         return buildBlockFromItems(items);
     }
 
@@ -184,6 +203,10 @@ public class BotKnowledgeService {
         sb.append("\n").append(label).append(":\n");
         items.forEach(item -> sb.append("- ").append(item.getItemKey())
                 .append(": ").append(item.getItemValue()).append("\n"));
+    }
+
+    public BotKnowledgeItem findByBotIdAndKey(Long botId, String key) {
+        return itemRepo.findByRegisteredBotIdAndItemKey(botId, key).orElse(null);
     }
 
     private RegisteredBot requireOwnedBot(Long botId, Long ownerId) {

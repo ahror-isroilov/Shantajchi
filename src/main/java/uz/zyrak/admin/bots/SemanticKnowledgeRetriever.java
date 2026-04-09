@@ -60,6 +60,7 @@ public class SemanticKnowledgeRetriever {
                             WHERE  registered_bot_id = ?
                               AND  active = true
                               AND  embedding IS NOT NULL
+                              AND  (expires_at IS NULL OR expires_at > NOW())
                               AND  1 - (embedding <=> ?::vector) >= ?
                             ORDER BY embedding <=> ?::vector
                             LIMIT  ?
@@ -92,7 +93,8 @@ public class SemanticKnowledgeRetriever {
     public boolean hasEmbeddings(Long registeredBotId) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM bot_knowledge_items " +
-                        "WHERE registered_bot_id = ? AND active = true AND embedding IS NOT NULL",
+                        "WHERE registered_bot_id = ? AND active = true AND embedding IS NOT NULL " +
+                        "AND (expires_at IS NULL OR expires_at > NOW())",
                 Integer.class, registeredBotId);
         return count != null && count > 0;
     }

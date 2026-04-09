@@ -30,6 +30,12 @@ public enum SubscriptionPlan {
     public boolean canUsePersonaTypes()  { return this == BUSINESS || this == ENTERPRISE; }
     public boolean canUseCustomPersona() { return this == ENTERPRISE; }
     public boolean canUseBotAnalytics()  { return this == BUSINESS || this == ENTERPRISE; }
+    public boolean canUseKnowledgeBase() { return this == BUSINESS || this == ENTERPRISE; }
+    public boolean canUseCustomPrompt()  { return this != FREE; }
+
+    public boolean satisfies(SubscriptionPlan required) {
+        return this.ordinal() >= required.ordinal();
+    }
 
     public String displayName() {
         return switch (this) {

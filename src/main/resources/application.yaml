@@ -26,6 +26,11 @@ spring:
     hikari:
       maximum-pool-size: 30
 
+  servlet:
+    multipart:
+      max-file-size: ${KB_IMPORT_MAX_FILE_SIZE:5MB}
+      max-request-size: ${KB_IMPORT_MAX_FILE_SIZE:5MB}
+
   data:
     redis:
       host: redis
@@ -60,6 +65,8 @@ bot:
   knowledge:
     similarity-threshold: ${KB_SIMILARITY_THRESHOLD:0.70}
     top-n: ${KB_TOP_N:5}
+    import:
+      max-rows: ${KB_IMPORT_MAX_ROWS:1000}
 
   scheduler:
     silence-check-ms: 300000

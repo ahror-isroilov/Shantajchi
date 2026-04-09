@@ -31,11 +31,27 @@ public class BotKnowledgeItem {
     @Builder.Default
     private boolean active = true;
 
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 20)
+    @Builder.Default
+    private KnowledgeSource source = KnowledgeSource.MANUAL;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    public boolean isExpired() {
+        return expiresAt != null && OffsetDateTime.now().isAfter(expiresAt);
+    }
+
     public enum KnowledgeCategory {
         PRODUCT, FAQ, POLICY, CONTACT, HOURS
+    }
+
+    public enum KnowledgeSource {
+        MANUAL, IMPORT, API
     }
 }

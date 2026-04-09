@@ -11,7 +11,7 @@ import uz.zyrak.group.repository.GroupRepository;
 @RequiredArgsConstructor
 public class PlanEnforcer {
 
-    private final GroupRepository       groupRepository;
+    private final GroupRepository groupRepository;
     private final RegisteredBotRepository botRepository;
 
     @Transactional(readOnly = true)
@@ -66,6 +66,22 @@ public class PlanEnforcer {
         SubscriptionPlan plan = principal.getPlan();
         if (!plan.canUseBotAnalytics()) {
             throw new PlanLimitException("BOT_ANALYTICS", plan, SubscriptionPlan.BUSINESS);
+        }
+    }
+
+    public void requireKnowledgeBase(AdminUserDetails principal) {
+        if (principal.isSuperAdmin()) return;
+        SubscriptionPlan plan = principal.getPlan();
+        if (!plan.canUseKnowledgeBase()) {
+            throw new PlanLimitException("KNOWLEDGE_BASE", plan, SubscriptionPlan.BUSINESS);
+        }
+    }
+
+    public void requireCustomPrompt(AdminUserDetails principal) {
+        if (principal.isSuperAdmin()) return;
+        SubscriptionPlan plan = principal.getPlan();
+        if (!plan.canUseCustomPrompt()) {
+            throw new PlanLimitException("CUSTOM_PROMPT", plan, SubscriptionPlan.PRO);
         }
     }
 }

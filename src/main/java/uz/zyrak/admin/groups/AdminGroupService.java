@@ -181,8 +181,12 @@ public class AdminGroupService {
             config.setResponseRate((short) rate);
         }
         // customPrompt can be set to blank to clear it
-        if (req.customPrompt() != null)
+        if (req.customPrompt() != null) {
+            if (!req.customPrompt().isBlank()) {
+                planEnforcer.requireCustomPrompt(principal);
+            }
             config.setCustomPrompt(req.customPrompt().isBlank() ? null : req.customPrompt());
+        }
 
         groupConfigRepository.save(config);
         log.info("[AdminGroup] Config updated for group={} by={}", groupId, principal.getUsername());
@@ -201,6 +205,7 @@ public class AdminGroupService {
     @Transactional(readOnly = true)
     public List<AdminDtos.DirectiveSummaryDto> getDirectives(Long groupId, AdminUserDetails principal) {
         assertAccess(principal, requireGroup(groupId));
+        planEnforcer.requireDirectives(principal);
         return ownerDirectiveRepository
                 .findActiveByGroupId(groupId, OffsetDateTime.now())
                 .stream()

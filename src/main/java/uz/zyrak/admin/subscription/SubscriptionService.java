@@ -73,6 +73,23 @@ public class SubscriptionService {
         log.info("[Subscription] Cancelled subscription for ownerId={}, reverted to FREE", ownerId);
     }
 
+    /**
+     * Called after a super admin action that may require a higher plan for the target user.
+     * If the user's current plan is below requiredPlan, automatically upgrades to requiredPlan
+     * for 1 month and logs the reason. No-op if already on a sufficient plan.
+     */
+    @Transactional
+    public void autoUpgradeIfNeeded(Long ownerId, SubscriptionPlan requiredPlan, String reason) {
+        if (ownerId == null) return;
+        SubscriptionPlan current = getActivePlan(ownerId);
+        if (current.satisfies(requiredPlan)) return;
+
+        OffsetDateTime expiresAt = java.time.OffsetDateTime.now().plusMonths(1);
+        assignPlan(ownerId, requiredPlan, expiresAt, reason);
+        log.info("[Subscription] Auto-upgraded ownerId={} from {} to {} (1 month). Reason: {}",
+                ownerId, current, requiredPlan, reason);
+    }
+
     @Scheduled(cron = "0 0 0 * * *")
     @Transactional
     public void processExpired() {

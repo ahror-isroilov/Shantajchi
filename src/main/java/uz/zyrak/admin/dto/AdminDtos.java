@@ -222,7 +222,9 @@ public final class AdminDtos {
             Long id,
             String category,
             String itemKey,
-            String itemValue
+            String itemValue,
+            OffsetDateTime expiresAt,
+            String source
     ) {
     }
 
@@ -247,7 +249,8 @@ public final class AdminDtos {
     public record UpsertKnowledgeItemRequest(
             @NotNull uz.zyrak.admin.bots.BotKnowledgeItem.KnowledgeCategory category,
             @NotBlank String itemKey,
-            @NotBlank String itemValue
+            @NotBlank String itemValue,
+            OffsetDateTime expiresAt
     ) {
     }
 
@@ -355,6 +358,30 @@ public final class AdminDtos {
             boolean canUseCustomPersona,
             boolean canUseBotAnalytics
     ) {
+    }
+
+    public record ImportJobStatusDto(
+            String jobId,
+            String status,
+            Integer imported,
+            Integer skipped,
+            Integer failed,
+            Integer total,
+            List<ImportRowErrorDto> errors,
+            String errorMessage,
+            java.time.OffsetDateTime startedAt,
+            java.time.OffsetDateTime completedAt
+    ) {
+    }
+
+    public record ImportRowErrorDto(
+            int row,
+            String key,
+            String reason
+    ) {
+    }
+
+    public record StartImportResponse(String jobId) {
     }
 
     public record AssignPlanRequest(

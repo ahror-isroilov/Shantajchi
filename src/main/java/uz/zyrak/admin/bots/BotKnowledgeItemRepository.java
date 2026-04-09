@@ -9,13 +9,17 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface BotKnowledgeItemRepository extends JpaRepository<BotKnowledgeItem, Long> {
 
-    List<BotKnowledgeItem> findByRegisteredBotIdAndActiveTrue(Long registeredBotId);
+    @Query("SELECT k FROM BotKnowledgeItem k WHERE k.registeredBotId = :botId " +
+            "AND k.active = true AND (k.expiresAt IS NULL OR k.expiresAt > :now)")
+    List<BotKnowledgeItem> findActiveNonExpired(@Param("botId") Long botId,
+                                                @Param("now") OffsetDateTime now);
 
     Page<BotKnowledgeItem> findByRegisteredBotIdAndCategoryAndActiveTrue(
             Long registeredBotId, BotKnowledgeItem.KnowledgeCategory category, Pageable pageable);
@@ -23,13 +27,19 @@ public interface BotKnowledgeItemRepository extends JpaRepository<BotKnowledgeIt
     Optional<BotKnowledgeItem> findByRegisteredBotIdAndItemKey(Long registeredBotId, String itemKey);
 
     @Query("SELECT k.category, COUNT(k) FROM BotKnowledgeItem k " +
-            "WHERE k.registeredBotId = :botId AND k.active = true GROUP BY k.category")
+            "WHERE k.registeredBotId = :botId AND k.active = true " +
+            "AND (k.expiresAt IS NULL OR k.expiresAt > CURRENT_TIMESTAMP) GROUP BY k.category")
     List<Object[]> countByCategory(@Param("botId") Long botId);
 
     @Modifying
     @Query("UPDATE BotKnowledgeItem k SET k.active = false " +
             "WHERE k.registeredBotId = :botId AND k.active = true")
     int deactivateAllForBot(@Param("botId") Long botId);
+
+    @Modifying
+    @Query("UPDATE BotKnowledgeItem k SET k.active = false " +
+            "WHERE k.active = true AND k.expiresAt IS NOT NULL AND k.expiresAt < :now")
+    int deactivateExpired(@Param("now") OffsetDateTime now);
 
     @Modifying
     @Transactional
