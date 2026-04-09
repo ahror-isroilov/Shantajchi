@@ -2,6 +2,7 @@ package uz.zyrak.admin.auth;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -24,7 +25,6 @@ import java.util.NoSuchElementException;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AuthService {
 
     private final AuthenticationManager authenticationManager;
@@ -33,6 +33,18 @@ public class AuthService {
     private final SubscriptionService subscriptionService;
     private final TelegramAuthVerifier telegramAuthVerifier;
     private final TelegramMiniAppValidator miniAppValidator;
+
+    @Value("${bot.telegram.token}")
+    private String botToken;
+
+    public AuthService(AuthenticationManager authenticationManager, JwtService jwtService, AdminUserRepository adminUserRepository, SubscriptionService subscriptionService, TelegramAuthVerifier telegramAuthVerifier) {
+        this.authenticationManager = authenticationManager;
+        this.jwtService = jwtService;
+        this.adminUserRepository = adminUserRepository;
+        this.subscriptionService = subscriptionService;
+        this.telegramAuthVerifier = telegramAuthVerifier;
+        this.miniAppValidator = new TelegramMiniAppValidator(botToken);
+    }
 
     public LoginResponse login(LoginRequest request) {
         AdminUser user = adminUserRepository.findByUsernameAndActiveTrue(request.username())
