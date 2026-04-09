@@ -2,6 +2,7 @@ package uz.zyrak.admin.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -26,7 +27,10 @@ public class TelegramMiniAppValidator {
     private final byte[] botSecret;
     private final long botId;
 
-    public TelegramMiniAppValidator(String botToken) {
+    @Value("${bot.telegram.token}")
+    private String botToken;
+
+    public TelegramMiniAppValidator() {
         try {
             this.botId = Long.parseLong(botToken.split(":")[0]);
             this.botSecret = hmacSha256("WebAppData".getBytes(StandardCharsets.UTF_8), botToken.getBytes(StandardCharsets.UTF_8));
