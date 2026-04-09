@@ -88,34 +88,35 @@ public class TelegramMiniAppValidator {
 
         verifyHash(dataCheckString, hash);
 
-        // Now URL-decode values for auth_date check and user extraction
-        String authDateRaw = findDecoded(dataFields, "auth_date");
-        String userRaw     = findDecoded(dataFields, "user");
+        // Extract auth_date and user directly
+        String authDateRaw = findField(dataFields, "auth_date");
+        String userRaw     = findField(dataFields, "user");
 
         verifyAge(authDateRaw);
         return extractUser(userRaw);
     }
 
-    // Split initData into raw key=value pairs without URL-decoding values
-
+    // Split initData into pairs and URL-decode the values
     private List<String[]> splitRaw(String initData) {
         List<String[]> pairs = new ArrayList<>();
         for (String part : initData.split("&")) {
             int eq = part.indexOf('=');
             if (eq < 0) continue;
-            String key      = part.substring(0, eq);   // keys are plain ASCII
-            String rawValue = part.substring(eq + 1);  // value stays encoded
-            pairs.add(new String[]{key, rawValue});
+            String key      = part.substring(0, eq);
+            String rawValue = part.substring(eq + 1);
+            // Decode value before adding it to the list
+            String decodedValue = URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
+            pairs.add(new String[]{key, decodedValue});
         }
         return pairs;
     }
 
     // Find a field value in raw pairs and URL-decode it
 
-    private String findDecoded(List<String[]> pairs, String key) {
+    private String findField(List<String[]> pairs, String key) {
         for (String[] pair : pairs) {
             if (key.equals(pair[0])) {
-                return URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+                return pair[1];
             }
         }
         return null;
