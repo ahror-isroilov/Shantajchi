@@ -7,10 +7,14 @@ import java.time.OffsetDateTime;
 
 /**
  * Dashboard login account.
- * <p>
+ *
  * A SUPER_ADMIN has owner_id = null and sees every group.
  * An OWNER has owner_id set to their Telegram user ID and can only manage
  * groups where groups.owner_id matches that value.
+ *
+ * Accounts created via Telegram login have password_hash = null
+ * and telegram_id set. Classic accounts have password_hash set
+ * and telegram_id = null. Both types issue the same JWT on login.
  */
 @Entity
 @Table(name = "admin_users")
@@ -28,7 +32,7 @@ public class AdminUser {
     @Column(name = "username", nullable = false, unique = true, length = 100)
     private String username;
 
-    @Column(name = "password_hash", nullable = false)
+    @Column(name = "password_hash")
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
@@ -46,6 +50,12 @@ public class AdminUser {
     @Column(name = "locale", nullable = false, length = 5)
     @Builder.Default
     private String locale = "uz";
+
+    @Column(name = "telegram_id", unique = true)
+    private Long telegramId;
+
+    @Column(name = "telegram_name", length = 200)
+    private String telegramName;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default

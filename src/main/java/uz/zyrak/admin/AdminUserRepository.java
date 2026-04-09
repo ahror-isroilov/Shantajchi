@@ -17,4 +17,6 @@ public interface AdminUserRepository extends JpaRepository<AdminUser, Long> {
     Page<AdminUser> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     boolean existsByUsername(String username);
+
+    Optional<AdminUser> findByTelegramId(Long telegramId);
 }

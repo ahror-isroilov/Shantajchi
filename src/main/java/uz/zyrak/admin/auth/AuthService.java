@@ -7,10 +7,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import uz.zyrak.admin.AdminRole;
+import uz.zyrak.admin.AdminUser;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.AdminUserRepository;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
+import uz.zyrak.admin.dto.TelegramAuthRequest;
+import uz.zyrak.admin.subscription.SubscriptionPlan;
+import uz.zyrak.admin.subscription.SubscriptionService;
 
 import java.util.NoSuchElementException;
 
@@ -19,9 +24,11 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final AuthenticationManager authenticationManager;
-    private final JwtService            jwtService;
-    private final AdminUserRepository   adminUserRepository;
+    private final AuthenticationManager   authenticationManager;
+    private final JwtService              jwtService;
+    private final AdminUserRepository     adminUserRepository;
+    private final SubscriptionService     subscriptionService;
+    private final TelegramAuthVerifier    telegramAuthVerifier;
 
     public LoginResponse login(LoginRequest request) {
         Authentication auth = authenticationManager.authenticate(
@@ -34,7 +41,7 @@ public class AuthService {
         log.info("[Auth] Login success: username={} role={} plan={}",
                 principal.getUsername(), principal.getRole(), principal.getPlan());
 
-        return new LoginResponse(
+        return LoginResponse.classic(
                 token,
                 principal.getUsername(),
                 principal.getRole(),
@@ -45,10 +52,88 @@ public class AuthService {
     }
 
     @Transactional
+    public LoginResponse telegramLogin(TelegramAuthRequest req) {
+        telegramAuthVerifier.verify(req);
+
+        String telegramName = buildTelegramName(req.firstName(), req.lastName());
+        boolean isNewUser = false;
+
+        AdminUser user = adminUserRepository.findByTelegramId(req.id())
+                .orElse(null);
+
+        if (user == null) {
+            user = createTelegramUser(req.id(), telegramName);
+            isNewUser = true;
+            log.info("[Auth] New user registered via Telegram: telegramId={} name={}",
+                    req.id(), telegramName);
+        } else {
+            if (!user.isActive()) {
+                throw new org.springframework.security.authentication.DisabledException(
+                        "Account is disabled");
+            }
+            user.setTelegramName(telegramName);
+            adminUserRepository.save(user);
+            log.info("[Auth] Telegram login: telegramId={} username={}",
+                    req.id(), user.getUsername());
+        }
+
+        SubscriptionPlan plan = user.isSuperAdmin()
+                ? SubscriptionPlan.ENTERPRISE
+                : subscriptionService.getActivePlan(user.getOwnerId());
+        AdminUserDetails principal = new AdminUserDetails(user, plan);
+        String token = jwtService.generateToken(principal);
+
+        return LoginResponse.telegram(
+                token,
+                principal.getUsername(),
+                principal.getRole(),
+                principal.getOwnerId(),
+                principal.getPlan(),
+                principal.getLocale(),
+                isNewUser,
+                telegramName
+        );
+    }
+
+    @Transactional
     public void updateLocale(Long userId, String locale) {
         adminUserRepository.findByIdAndActiveTrue(userId)
                 .orElseThrow(() -> new NoSuchElementException("User not found: " + userId))
                 .setLocale(locale);
         log.info("[Auth] Locale updated to '{}' for userId={}", locale, userId);
+    }
+
+    // Helpers
+
+    private AdminUser createTelegramUser(Long telegramId, String telegramName) {
+        String username = "tg_" + telegramId;
+
+        AdminUser user = AdminUser.builder()
+                .username(username)
+                .passwordHash(null)
+                .role(AdminRole.OWNER)
+                .ownerId(telegramId)
+                .telegramId(telegramId)
+                .telegramName(telegramName)
+                .active(true)
+                .build();
+
+        user = adminUserRepository.save(user);
+
+        subscriptionService.assignPlan(
+                telegramId,
+                SubscriptionPlan.FREE,
+                null,
+                "Auto-assigned on Telegram registration"
+        );
+
+        return user;
+    }
+
+    private String buildTelegramName(String firstName, String lastName) {
+        if (lastName != null && !lastName.isBlank()) {
+            return firstName + " " + lastName;
+        }
+        return firstName;
     }
 }

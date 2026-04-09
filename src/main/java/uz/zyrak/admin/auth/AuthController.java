@@ -9,6 +9,7 @@ import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos.UpdateLocaleRequest;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
+import uz.zyrak.admin.dto.TelegramAuthRequest;
 
 @RestController
 @RequestMapping("/api/admin/auth")
@@ -20,6 +21,12 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @PostMapping("/telegram")
+    public ResponseEntity<LoginResponse> telegramLogin(
+            @Valid @RequestBody TelegramAuthRequest request) {
+        return ResponseEntity.ok(authService.telegramLogin(request));
     }
 
     @PutMapping("/locale")
