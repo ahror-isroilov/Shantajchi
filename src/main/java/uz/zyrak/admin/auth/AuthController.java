@@ -10,6 +10,7 @@ import uz.zyrak.admin.dto.AdminDtos.UpdateLocaleRequest;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
 import uz.zyrak.admin.dto.TelegramAuthRequest;
+import uz.zyrak.admin.dto.TelegramMiniAppRequest;
 
 @RestController
 @RequestMapping("/api/admin/auth")
@@ -27,6 +28,12 @@ public class AuthController {
     public ResponseEntity<LoginResponse> telegramLogin(
             @Valid @RequestBody TelegramAuthRequest request) {
         return ResponseEntity.ok(authService.telegramLogin(request));
+    }
+
+    @PostMapping("/telegram/miniapp")
+    public ResponseEntity<LoginResponse> miniAppLogin(
+            @Valid @RequestBody TelegramMiniAppRequest request) {
+        return ResponseEntity.ok(authService.loginWithMiniApp(request.initData()));
     }
 
     @PutMapping("/locale")

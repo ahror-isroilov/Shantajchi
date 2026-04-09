@@ -16,6 +16,9 @@ import uz.zyrak.admin.AdminUserRepository;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
 import uz.zyrak.admin.dto.TelegramAuthRequest;
+import uz.zyrak.admin.dto.TelegramMiniAppRequest;
+import uz.zyrak.admin.auth.TelegramMiniAppValidator;
+import uz.zyrak.admin.auth.TelegramMiniAppValidator.MiniAppUser;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
 
@@ -31,6 +34,7 @@ public class AuthService {
     private final AdminUserRepository adminUserRepository;
     private final SubscriptionService subscriptionService;
     private final TelegramAuthVerifier telegramAuthVerifier;
+    private final TelegramMiniAppValidator miniAppValidator;
 
     public LoginResponse login(LoginRequest request) {
         AdminUser user = adminUserRepository.findByUsernameAndActiveTrue(request.username())
@@ -111,6 +115,48 @@ public class AuthService {
                 .orElseThrow(() -> new NoSuchElementException("User not found: " + userId))
                 .setLocale(locale);
         log.info("[Auth] Locale updated to '{}' for userId={}", locale, userId);
+    }
+
+    @Transactional
+    public LoginResponse loginWithMiniApp(String initData) {
+        MiniAppUser miniAppUser = miniAppValidator.validateAndExtract(initData);
+
+        String telegramName = buildTelegramName(miniAppUser.firstName(), miniAppUser.lastName());
+        boolean isNewUser = false;
+
+        AdminUser user = adminUserRepository.findByTelegramId(miniAppUser.id()).orElse(null);
+
+        if (user == null) {
+            user = createTelegramUser(miniAppUser.id(), telegramName);
+            isNewUser = true;
+            log.info("[Auth] New user registered via Mini App: telegramId={} name={}",
+                    miniAppUser.id(), telegramName);
+        } else {
+            if (!user.isActive()) {
+                throw new DisabledException("Account is disabled");
+            }
+            user.setTelegramName(telegramName);
+            adminUserRepository.save(user);
+            log.info("[Auth] Mini App login: telegramId={} username={}",
+                    miniAppUser.id(), user.getUsername());
+        }
+
+        SubscriptionPlan plan = user.isSuperAdmin()
+                ? SubscriptionPlan.ENTERPRISE
+                : subscriptionService.getActivePlan(user.getOwnerId());
+        AdminUserDetails principal = new AdminUserDetails(user, plan);
+        String token = jwtService.generateToken(principal);
+
+        return LoginResponse.telegram(
+                token,
+                principal.getUsername(),
+                principal.getRole(),
+                principal.getOwnerId(),
+                principal.getPlan(),
+                principal.getLocale(),
+                isNewUser,
+                telegramName
+        );
     }
 
     // Helpers
