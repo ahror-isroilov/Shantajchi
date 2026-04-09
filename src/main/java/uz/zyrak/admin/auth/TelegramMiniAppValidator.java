@@ -18,29 +18,29 @@ import java.util.List;
 
 /**
  * Validates Telegram Mini App initData and extracts the user payload.
- * <p>
+ *
  * Key difference from TelegramAuthVerifier (widget):
- * Widget:   secretKey = SHA-256(botToken)
- * Mini App: secretKey = HMAC-SHA256("WebAppData", botToken)
- * <p>
+ *   Widget:   secretKey = SHA-256(botToken)
+ *   Mini App: secretKey = HMAC-SHA256("WebAppData", botToken)
+ *
  * IMPORTANT — data check string construction:
- * The raw key=value pairs (with values still URL-encoded) are sorted
- * alphabetically and joined with "\n". Only the hash field is excluded.
- * Values are NOT URL-decoded before building the check string.
- * The "user" field value in initData is URL-encoded JSON — it must stay
- * encoded in the check string, exactly as received from Telegram.
- * <p>
+ *   The raw key=value pairs (with values still URL-encoded) are sorted
+ *   alphabetically and joined with "\n". Only the hash field is excluded.
+ *   Values are NOT URL-decoded before building the check string.
+ *   The "user" field value in initData is URL-encoded JSON — it must stay
+ *   encoded in the check string, exactly as received from Telegram.
+ *
  * Per Telegram docs: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  */
 @Slf4j
 @Service
 public class TelegramMiniAppValidator {
 
-    private static final long MAX_AGE_SECONDS = 600;
-    private static final String HMAC_ALGO = "HmacSHA256";
-    private static final String WEB_APP_DATA = "WebAppData";
+    private static final long   MAX_AGE_SECONDS = 600;
+    private static final String HMAC_ALGO       = "HmacSHA256";
+    private static final String WEB_APP_DATA    = "WebAppData";
 
-    private final byte[] secretKey;
+    private final byte[]       secretKey;
     private final ObjectMapper objectMapper;
 
     public TelegramMiniAppValidator(
@@ -48,12 +48,11 @@ public class TelegramMiniAppValidator {
             ObjectMapper objectMapper
     ) {
         this.objectMapper = objectMapper;
-        this.secretKey = hmac(WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),
+        this.secretKey    = hmac(WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),
                 botToken.getBytes(StandardCharsets.UTF_8));
     }
 
-    public record MiniAppUser(Long id, String firstName, String lastName, String username) {
-    }
+    public record MiniAppUser(Long id, String firstName, String lastName, String username) {}
 
     /**
      * Validates initData, checks auth_date freshness, and returns the extracted user.
@@ -70,7 +69,8 @@ public class TelegramMiniAppValidator {
         for (String[] pair : rawPairs) {
             if ("hash".equals(pair[0])) {
                 hash = pair[1];
-            } else {
+            } else if (!"signature".equals(pair[0])) {
+                // "signature" is excluded from the check string (Bot API 8.0+)
                 dataFields.add(pair);
             }
         }
@@ -90,7 +90,7 @@ public class TelegramMiniAppValidator {
 
         // Now URL-decode values for auth_date check and user extraction
         String authDateRaw = findDecoded(dataFields, "auth_date");
-        String userRaw = findDecoded(dataFields, "user");
+        String userRaw     = findDecoded(dataFields, "user");
 
         verifyAge(authDateRaw);
         return extractUser(userRaw);
@@ -103,7 +103,7 @@ public class TelegramMiniAppValidator {
         for (String part : initData.split("&")) {
             int eq = part.indexOf('=');
             if (eq < 0) continue;
-            String key = part.substring(0, eq);   // keys are plain ASCII
+            String key      = part.substring(0, eq);   // keys are plain ASCII
             String rawValue = part.substring(eq + 1);  // value stays encoded
             pairs.add(new String[]{key, rawValue});
         }
@@ -156,10 +156,10 @@ public class TelegramMiniAppValidator {
         }
         try {
             JsonNode node = objectMapper.readTree(userJson);
-            Long id = node.get("id").asLong();
+            Long   id        = node.get("id").asLong();
             String firstName = node.path("first_name").asText(null);
-            String lastName = node.path("last_name").asText(null);
-            String username = node.path("username").asText(null);
+            String lastName  = node.path("last_name").asText(null);
+            String username  = node.path("username").asText(null);
             return new MiniAppUser(id, firstName, lastName, username);
         } catch (Exception e) {
             throw new IllegalArgumentException("Telegram Mini App data is invalid: cannot parse user");
