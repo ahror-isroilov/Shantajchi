@@ -48,8 +48,7 @@ public class TelegramMiniAppValidator {
             ObjectMapper objectMapper
     ) {
         this.objectMapper = objectMapper;
-        this.secretKey    = hmac(WEB_APP_DATA.getBytes(StandardCharsets.UTF_8),
-                botToken.getBytes(StandardCharsets.UTF_8));
+        this.secretKey    = hmac(botToken.getBytes(StandardCharsets.UTF_8),WEB_APP_DATA.getBytes(StandardCharsets.UTF_8));
     }
 
     public record MiniAppUser(Long id, String firstName, String lastName, String username) {}
