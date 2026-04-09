@@ -3,6 +3,8 @@ package uz.zyrak.admin.auth;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -24,13 +26,21 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class AuthService {
 
-    private final AuthenticationManager   authenticationManager;
-    private final JwtService              jwtService;
-    private final AdminUserRepository     adminUserRepository;
-    private final SubscriptionService     subscriptionService;
-    private final TelegramAuthVerifier    telegramAuthVerifier;
+    private final AuthenticationManager authenticationManager;
+    private final JwtService jwtService;
+    private final AdminUserRepository adminUserRepository;
+    private final SubscriptionService subscriptionService;
+    private final TelegramAuthVerifier telegramAuthVerifier;
 
     public LoginResponse login(LoginRequest request) {
+        AdminUser user = adminUserRepository.findByUsernameAndActiveTrue(request.username())
+                .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+
+        if (user.getPasswordHash() == null) {
+            throw new DisabledException(
+                    "This account uses Telegram login. Please sign in with Telegram.");
+        }
+
         Authentication auth = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         request.username(), request.password()));

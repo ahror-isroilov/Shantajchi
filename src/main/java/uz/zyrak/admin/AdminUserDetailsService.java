@@ -25,12 +25,6 @@ public class AdminUserDetailsService implements UserDetailsService {
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "Admin user not found or inactive: " + username));
 
-        // Telegram-only accounts have no password — block classic login attempts
-        if (user.getPasswordHash() == null) {
-            throw new DisabledException(
-                    "This account uses Telegram login. Please sign in with Telegram.");
-        }
-
         SubscriptionPlan plan = user.isSuperAdmin()
                 ? SubscriptionPlan.ENTERPRISE
                 : subscriptionService.getActivePlan(user.getOwnerId());
