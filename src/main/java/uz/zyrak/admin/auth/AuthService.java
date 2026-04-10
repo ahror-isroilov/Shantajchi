@@ -2,7 +2,6 @@ package uz.zyrak.admin.auth;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -14,7 +13,7 @@ import uz.zyrak.admin.AdminRole;
 import uz.zyrak.admin.AdminUser;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.AdminUserRepository;
-import uz.zyrak.admin.auth.TelegramMiniAppValidator.ValidatedUser;
+import uz.zyrak.admin.auth.TelegramMiniAppValidator.MiniAppUser;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
 import uz.zyrak.admin.dto.TelegramAuthRequest;
@@ -25,6 +24,7 @@ import java.util.NoSuchElementException;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     private final AuthenticationManager authenticationManager;
@@ -33,18 +33,6 @@ public class AuthService {
     private final SubscriptionService subscriptionService;
     private final TelegramAuthVerifier telegramAuthVerifier;
     private final TelegramMiniAppValidator miniAppValidator;
-
-    @Value("${bot.telegram.token}")
-    private String botToken;
-
-    public AuthService(AuthenticationManager authenticationManager, JwtService jwtService, AdminUserRepository adminUserRepository, SubscriptionService subscriptionService, TelegramAuthVerifier telegramAuthVerifier) {
-        this.authenticationManager = authenticationManager;
-        this.jwtService = jwtService;
-        this.adminUserRepository = adminUserRepository;
-        this.subscriptionService = subscriptionService;
-        this.telegramAuthVerifier = telegramAuthVerifier;
-        this.miniAppValidator = new TelegramMiniAppValidator(botToken);
-    }
 
     public LoginResponse login(LoginRequest request) {
         AdminUser user = adminUserRepository.findByUsernameAndActiveTrue(request.username())
@@ -129,7 +117,7 @@ public class AuthService {
 
     @Transactional
     public LoginResponse loginWithMiniApp(String initData) {
-        ValidatedUser miniAppUser = miniAppValidator.validate(initData);
+        MiniAppUser miniAppUser = miniAppValidator.validateAndExtract(initData);
 
         String telegramName = buildTelegramName(miniAppUser.firstName(), miniAppUser.lastName());
         boolean isNewUser = false;
