@@ -39,6 +39,7 @@ public class JwtService {
         JwtBuilder builder = Jwts.builder()
                 .subject(principal.getUsername())
                 .claim("role", principal.getRole().name())
+                .claim("uid", principal.getId())
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(secretKey());
@@ -86,6 +87,14 @@ public class JwtService {
 
     public Long extractOwnerId(String token) {
         return validateAndExtract(token).get("oid", Long.class);
+    }
+
+    public Long extractUserId(String token) {
+        try {
+            return validateAndExtract(token).get("uid", Long.class);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private SecretKey secretKey() {

@@ -29,7 +29,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public AccountProfileDto getProfile(AdminUserDetails principal) {
         AdminUser user = requireUser(principal.getId());
-        return toProfileDto(user, principal);
+        return toProfileDto(user);
     }
 
     @Transactional
@@ -53,7 +53,7 @@ public class AccountService {
 
         AdminUser saved = adminUserRepository.save(user);
         log.info("[Account] Profile updated for id={}", saved.getId());
-        return toProfileDto(saved, principal);
+        return toProfileDto(saved);
     }
 
     @Transactional
@@ -91,8 +91,8 @@ public class AccountService {
     }
 
     @Transactional
-    public AccountProfileDto cancelDeletion(AdminUserDetails principal) {
-        AdminUser user = requireUser(principal.getId());
+    public AccountProfileDto cancelDeletion(Long userId) {
+        AdminUser user = requireUser(userId);
         if (user.getScheduledDeleteAt() == null) {
             throw new IllegalStateException("No deletion scheduled for this account.");
         }
@@ -100,10 +100,10 @@ public class AccountService {
         user.setActive(true);
         AdminUser saved = adminUserRepository.save(user);
         log.info("[Account] Deletion cancelled for id={}", saved.getId());
-        return toProfileDto(saved, principal);
+        return toProfileDto(saved);
     }
 
-    private AccountProfileDto toProfileDto(AdminUser user, AdminUserDetails principal) {
+    private AccountProfileDto toProfileDto(AdminUser user) {
         String plan = subscriptionService.getActivePlan(user.getOwnerId()).name();
         return new AccountProfileDto(
                 user.getId(),

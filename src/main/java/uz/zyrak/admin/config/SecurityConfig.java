@@ -58,6 +58,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/telegram").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/telegram/miniapp").permitAll()
+                        .requestMatchers("/api/admin/account/cancel-deletion").permitAll()
                         .requestMatchers("/api/admin/account/**").authenticated()
                         .requestMatchers("/api/admin/**").authenticated()
                         .anyRequest().denyAll()
