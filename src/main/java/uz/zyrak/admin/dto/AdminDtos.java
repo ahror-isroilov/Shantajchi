@@ -141,9 +141,14 @@ public final class AdminDtos {
     public record AdminUserDto(
             Long id,
             String username,
+            String displayName,
             AdminRole role,
             Long ownerId,
             boolean active,
+            Long telegramId,
+            String telegramName,
+            boolean hasPassword,
+            OffsetDateTime scheduledDeleteAt,
             OffsetDateTime createdAt
     ) {
     }
@@ -156,7 +161,13 @@ public final class AdminDtos {
     ) {
     }
 
-    public record UpdateAdminUserRequest(AdminRole role, Long ownerId, Boolean active) {
+    public record UpdateAdminUserRequest(
+            AdminRole role,
+            Long ownerId,
+            Boolean active,
+            String displayName,
+            String username
+    ) {
     }
 
     public record ChangePasswordRequest(@NotBlank @Size(min = 8) String newPassword) {
@@ -382,6 +393,40 @@ public final class AdminDtos {
     }
 
     public record StartImportResponse(String jobId) {
+    }
+
+    public record AccountProfileDto(
+            Long id,
+            String username,
+            String displayName,
+            AdminRole role,
+            Long ownerId,
+            String plan,
+            String locale,
+            String authType,
+            Long telegramId,
+            String telegramName,
+            boolean hasPassword,
+            OffsetDateTime scheduledDeleteAt,
+            OffsetDateTime createdAt
+    ) {
+    }
+
+    public record UpdateProfileRequest(
+            @Size(max = 200) String displayName,
+            @Size(min = 3, max = 100) String username
+    ) {
+    }
+
+    public record ChangeOwnPasswordRequest(
+            String currentPassword,
+            @NotBlank @Size(min = 8) String newPassword
+    ) {
+    }
+
+    public record ScheduleDeletionResponse(
+            OffsetDateTime scheduledDeleteAt
+    ) {
     }
 
     public record AssignPlanRequest(
