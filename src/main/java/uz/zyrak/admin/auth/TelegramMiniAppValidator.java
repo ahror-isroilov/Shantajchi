@@ -6,101 +6,116 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.time.Instant;
-import java.util.HexFormat;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Validates Telegram Mini App initData using HMAC-SHA256.
+ * Validates Telegram Mini App initData using Telegram's Ed25519 public key.
  *
- * The bot token used here MUST be the token of the bot that has
- * admin.zyrak.uz registered as its Mini App domain in BotFather.
- * This may differ from the main BOT_TOKEN. Configure via:
- *   BOT_MINIAPP_TOKEN (falls back to BOT_TOKEN if not set)
+ * Does NOT require the bot token — Telegram signs initData with its own
+ * Ed25519 private key and publishes the corresponding public key.
  *
  * Algorithm (per https://docs.telegram-mini-apps.com/platform/init-data):
+ *
  * 1. Parse initData as URL-encoded key=value pairs. URL-decode both keys and values.
- * 2. Remove "hash" (save it). Remove "signature" (discard — Bot API 8.0 field).
- * 3. Sort remaining pairs alphabetically by key.
- * 4. Join as "key=value" strings separated by "\n".
- * 5. secret_key = HMAC-SHA256(bot_token, "WebAppData")
- * 6. expected   = HMAC-SHA256(data_check_string, secret_key)
- * 7. Compare hex(expected) == hash  (constant-time).
- * 8. Check auth_date is not older than 10 minutes.
+ * 2. Remove "hash" (discard). Remove "signature" (save — this is the Ed25519 signature).
+ * 3. Sort remaining pairs alphabetically, join as "key=value" with "\n".
+ * 4. Prepend "{botId}:WebAppData\n" to form the full data-check string.
+ * 5. Verify Ed25519 signature over the data-check string using Telegram's public key.
+ * 6. Check auth_date is not older than 10 minutes.
+ *
+ * Production public key (hex):
+ *   e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d
  */
 @Slf4j
 @Service
 public class TelegramMiniAppValidator {
 
-    private static final long   MAX_AGE_SECONDS = 600;
-    private static final String HMAC_ALGO       = "HmacSHA256";
+    private static final long MAX_AGE_SECONDS = 600;
 
-    private final byte[]       secretKey;
+    private static final String PUBLIC_KEY_HEX =
+            "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d";
+
+    // ASN.1 X.509 header for Ed25519 — required by Java KeyFactory
+    private static final byte[] ED25519_ASN1_PREFIX = {
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
+    };
+
+    private final PublicKey publicKey;
+    private final String botId;
     private final ObjectMapper objectMapper;
 
     public TelegramMiniAppValidator(
-            @Value("${bot.telegram.miniapp-token:${bot.telegram.token}}") String botToken,
+            @Value("${bot.telegram.token}") String botToken,
             ObjectMapper objectMapper
     ) {
         this.objectMapper = objectMapper;
-        this.secretKey = hmac(botToken.getBytes(StandardCharsets.UTF_8),
-                "WebAppData".getBytes(StandardCharsets.UTF_8));
-        log.info("[MiniApp] Initialised with token prefix={}",
-                botToken.length() > 10 ? botToken.substring(0, 10) + "..." : "???");
+        this.botId = botToken.contains(":") ? botToken.split(":")[0] : botToken;
+        this.publicKey = loadPublicKey(PUBLIC_KEY_HEX);
+        log.info("[MiniApp] Initialised. botId={}", botId);
     }
 
     public record MiniAppUser(Long id, String firstName, String lastName, String username) {}
 
     /**
-     * Validates initData, checks auth_date freshness, returns the extracted user.
+     * Validates initData signature, checks auth_date freshness, returns extracted user.
      *
-     * @throws IllegalArgumentException if the signature is invalid or data is expired
+     * @throws IllegalArgumentException if signature invalid or data expired
      */
     public MiniAppUser validateAndExtract(String initData) {
         Map<String, String> params = parse(initData);
 
-        String hash = params.remove("hash");
-        params.remove("signature"); // Bot API 8.0 — excluded from check string
+        params.remove("hash");
 
-        if (hash == null || hash.isBlank()) {
-            throw new IllegalArgumentException("Telegram Mini App data is invalid: missing hash");
+        String sigB64 = params.remove("signature");
+        if (sigB64 == null || sigB64.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Telegram Mini App data is invalid: missing signature");
         }
 
-        String dataCheckString = params.entrySet().stream()
+        // Sort pairs and join with \n
+        String pairs = params.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(e -> e.getKey() + "=" + e.getValue())
                 .reduce((a, b) -> a + "\n" + b)
                 .orElse("");
 
-        String expected = hmacHex(dataCheckString.getBytes(StandardCharsets.UTF_8), secretKey);
+        // Full data-check string: "{botId}:WebAppData\n{pairs}"
+        String dataCheckString = botId + ":WebAppData\n" + pairs;
 
-        if (!MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                hash.getBytes(StandardCharsets.UTF_8))) {
-            log.warn("[MiniApp] Hash mismatch. Expected={} Received={}", expected, hash);
-            throw new IllegalArgumentException("Telegram Mini App data is invalid");
-        }
-
+        verifySignature(dataCheckString, sigB64);
         verifyAge(params.get("auth_date"));
+
         return extractUser(params.get("user"));
     }
 
-    private Map<String, String> parse(String initData) {
-        Map<String, String> params = new LinkedHashMap<>();
-        for (String part : initData.split("&")) {
-            int eq = part.indexOf('=');
-            if (eq < 0) continue;
-            String key   = URLDecoder.decode(part.substring(0, eq),  StandardCharsets.UTF_8);
-            String value = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
-            params.put(key, value);
+    private void verifySignature(String dataCheckString, String sigB64) {
+        try {
+            // Telegram sends URL-safe base64 without padding
+            byte[] sigBytes = Base64.getUrlDecoder().decode(sigB64);
+
+            Signature sig = Signature.getInstance("Ed25519");
+            sig.initVerify(publicKey);
+            sig.update(dataCheckString.getBytes(StandardCharsets.UTF_8));
+
+            if (!sig.verify(sigBytes)) {
+                log.warn("[MiniApp] Ed25519 signature invalid");
+                throw new IllegalArgumentException("Telegram Mini App data is invalid");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("[MiniApp] Ed25519 verification error: {}", e.getMessage());
+            throw new IllegalArgumentException("Telegram Mini App data is invalid");
         }
-        return params;
     }
 
     private void verifyAge(String authDateStr) {
@@ -134,17 +149,38 @@ public class TelegramMiniAppValidator {
         }
     }
 
-    private static byte[] hmac(byte[] data, byte[] key) {
+    private Map<String, String> parse(String initData) {
+        Map<String, String> params = new LinkedHashMap<>();
+        for (String part : initData.split("&")) {
+            int eq = part.indexOf('=');
+            if (eq < 0) continue;
+            String key   = URLDecoder.decode(part.substring(0, eq),  StandardCharsets.UTF_8);
+            String value = URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8);
+            params.put(key, value);
+        }
+        return params;
+    }
+
+    private static PublicKey loadPublicKey(String hexKey) {
         try {
-            Mac mac = Mac.getInstance(HMAC_ALGO);
-            mac.init(new SecretKeySpec(key, HMAC_ALGO));
-            return mac.doFinal(data);
+            byte[] keyBytes = hexToBytes(hexKey);
+            byte[] encoded  = new byte[ED25519_ASN1_PREFIX.length + keyBytes.length];
+            System.arraycopy(ED25519_ASN1_PREFIX, 0, encoded, 0, ED25519_ASN1_PREFIX.length);
+            System.arraycopy(keyBytes, 0, encoded, ED25519_ASN1_PREFIX.length, keyBytes.length);
+            return KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new X509EncodedKeySpec(encoded));
         } catch (Exception e) {
-            throw new RuntimeException("HMAC-SHA256 unavailable", e);
+            throw new RuntimeException("Failed to load Telegram Ed25519 public key", e);
         }
     }
 
-    private static String hmacHex(byte[] data, byte[] key) {
-        return HexFormat.of().formatHex(hmac(data, key));
+    private static byte[] hexToBytes(String hex) {
+        int len = hex.length();
+        byte[] data = new byte[len / 2];
+        for (int i = 0; i < len; i += 2) {
+            data[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
+                    + Character.digit(hex.charAt(i + 1), 16));
+        }
+        return data;
     }
 }

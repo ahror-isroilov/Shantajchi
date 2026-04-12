@@ -2,7 +2,6 @@ package uz.zyrak.admin.auth;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -13,7 +12,6 @@ import uz.zyrak.admin.dto.LoginResponse;
 import uz.zyrak.admin.dto.TelegramAuthRequest;
 import uz.zyrak.admin.dto.TelegramMiniAppRequest;
 
-@Slf4j
 @RestController
 @RequestMapping("/api/admin/auth")
 @RequiredArgsConstructor
@@ -35,9 +33,7 @@ public class AuthController {
     @PostMapping("/telegram/miniapp")
     public ResponseEntity<LoginResponse> miniAppLogin(
             @Valid @RequestBody TelegramMiniAppRequest request) {
-        String initData = request.initData();
-        log.warn("[MiniApp] Controller received initData length={} value={}", initData.length(), initData);
-        return ResponseEntity.ok(authService.loginWithMiniApp(initData));
+        return ResponseEntity.ok(authService.loginWithMiniApp(request.initData()));
     }
 
     @PutMapping("/locale")
