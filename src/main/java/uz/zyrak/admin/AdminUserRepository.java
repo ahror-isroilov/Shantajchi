@@ -26,16 +26,27 @@ public interface AdminUserRepository extends JpaRepository<AdminUser, Long> {
 
     Page<AdminUser> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
-    @Query("SELECT u FROM AdminUser u WHERE " +
-            "(:q IS NULL OR LOWER(u.username) LIKE LOWER(CONCAT('%', :q, '%')) " +
-            "   OR LOWER(u.displayName) LIKE LOWER(CONCAT('%', :q, '%')) " +
-            "   OR LOWER(u.telegramName) LIKE LOWER(CONCAT('%', :q, '%'))) " +
-            "AND (:role IS NULL OR u.role = :role) " +
-            "AND (:active IS NULL OR u.active = :active) " +
-            "ORDER BY u.createdAt DESC")
+    @Query(value =
+            "SELECT * FROM admin_users u WHERE " +
+                    "(:q IS NULL OR " +
+                    "   LOWER(u.username) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR " +
+                    "   LOWER(COALESCE(u.display_name, '')) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR " +
+                    "   LOWER(COALESCE(u.telegram_name, '')) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%'))) " +
+                    "AND (CAST(:role AS text) IS NULL OR u.role = CAST(:role AS text)) " +
+                    "AND (:active IS NULL OR u.active = :active) " +
+                    "ORDER BY u.created_at DESC",
+            countQuery =
+                    "SELECT COUNT(*) FROM admin_users u WHERE " +
+                            "(:q IS NULL OR " +
+                            "   LOWER(u.username) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR " +
+                            "   LOWER(COALESCE(u.display_name, '')) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR " +
+                            "   LOWER(COALESCE(u.telegram_name, '')) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%'))) " +
+                            "AND (CAST(:role AS text) IS NULL OR u.role = CAST(:role AS text)) " +
+                            "AND (:active IS NULL OR u.active = :active)",
+            nativeQuery = true)
     Page<AdminUser> search(
             @Param("q") String q,
-            @Param("role") AdminRole role,
+            @Param("role") String role,
             @Param("active") Boolean active,
             Pageable pageable);
 

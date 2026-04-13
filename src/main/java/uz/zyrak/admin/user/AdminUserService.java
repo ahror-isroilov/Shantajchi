@@ -23,8 +23,6 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class AdminUserService {
 
-    private static final int DELETION_GRACE_DAYS = 7;
-
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final SubscriptionService subscriptionService;
@@ -34,7 +32,8 @@ public class AdminUserService {
                                                 String q, AdminRole role, Boolean active) {
         return adminUserRepository.search(
                         q != null && q.isBlank() ? null : q,
-                        role, active,
+                        role != null ? role.name() : null,
+                        active,
                         PageRequest.of(page, size))
                 .map(this::toDto);
     }
