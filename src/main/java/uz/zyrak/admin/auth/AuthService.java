@@ -5,8 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminRole;
@@ -36,13 +35,25 @@ public class AuthService {
     private final SubscriptionService subscriptionService;
     private final TelegramAuthVerifier telegramAuthVerifier;
     private final TelegramMiniAppValidator miniAppValidator;
+    private final PasswordEncoder passwordEncoder;
 
     public LoginResponse login(LoginRequest request) {
-        // Check by username regardless of active state so pending-deletion accounts
-        // get the specific error instead of a generic "invalid credentials"
         AdminUser user = adminUserRepository.findByUsername(request.username())
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
+        if (user.getPasswordHash() == null) {
+            throw new DisabledException(
+                    "This account uses Telegram login. Please sign in with Telegram.");
+        }
+
+        // Verify password manually first so we can give the correct error regardless
+        // of account active state. authenticationManager.authenticate would reject
+        // inactive accounts before we can check why they're inactive.
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            throw new BadCredentialsException("Invalid credentials");
+        }
+
+        // Password is correct — now check deletion status before allowing login.
         if (user.getScheduledDeleteAt() != null) {
             throw new AccountPendingDeletionException(user.getUsername(), user.getScheduledDeleteAt());
         }
@@ -51,16 +62,10 @@ public class AuthService {
             throw new DisabledException("Account is disabled");
         }
 
-        if (user.getPasswordHash() == null) {
-            throw new DisabledException(
-                    "This account uses Telegram login. Please sign in with Telegram.");
-        }
-
-        Authentication auth = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.username(), request.password()));
-
-        AdminUserDetails principal = (AdminUserDetails) auth.getPrincipal();
+        SubscriptionPlan plan = user.isSuperAdmin()
+                ? SubscriptionPlan.ENTERPRISE
+                : subscriptionService.getActivePlan(user.getOwnerId());
+        AdminUserDetails principal = new AdminUserDetails(user, plan);
         String token = jwtService.generateToken(principal);
 
         log.info("[Auth] Login success: username={} role={} plan={}",
