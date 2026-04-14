@@ -6,8 +6,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import uz.zyrak.admin.AdminRole;
+import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos;
 
 /**
@@ -21,6 +23,9 @@ import uz.zyrak.admin.dto.AdminDtos;
  * - Deactivate (soft delete) and reactivate accounts
  * - Permanently delete accounts immediately
  * - Cancel a user's scheduled self-deletion
+ *
+ * Restriction: a super admin cannot deactivate or permanently delete their own account.
+ * Use DELETE /api/admin/account for self-deletion with the 7-day grace period.
  */
 @RestController
 @RequestMapping("/api/admin/users")
@@ -68,7 +73,13 @@ public class AdminUserController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deactivate(@PathVariable Long id) {
+    public ResponseEntity<Void> deactivate(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        if (principal.getId().equals(id)) {
+            throw new IllegalArgumentException(
+                    "You cannot deactivate your own account. Use account settings instead.");
+        }
         adminUserService.deactivate(id);
         return ResponseEntity.noContent().build();
     }
@@ -79,7 +90,13 @@ public class AdminUserController {
     }
 
     @DeleteMapping("/{id}/permanent")
-    public ResponseEntity<Void> permanentDelete(@PathVariable Long id) {
+    public ResponseEntity<Void> permanentDelete(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        if (principal.getId().equals(id)) {
+            throw new IllegalArgumentException(
+                    "You cannot permanently delete your own account. Use account settings instead.");
+        }
         adminUserService.permanentDelete(id);
         return ResponseEntity.noContent().build();
     }
