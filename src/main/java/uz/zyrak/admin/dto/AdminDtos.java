@@ -170,7 +170,7 @@ public final class AdminDtos {
     ) {
     }
 
-    public record ChangePasswordRequest(@NotBlank @Size(min = 8) String newPassword) {
+    public record ChangePasswordRequest(@NotBlank @Size(min = 8) String password) {
     }
 
     public record RegisteredBotDto(

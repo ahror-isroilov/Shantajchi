@@ -104,7 +104,7 @@ public class AdminUserService {
     @Transactional
     public void changePassword(Long id, AdminDtos.ChangePasswordRequest req) {
         AdminUser user = requireUser(id);
-        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.setPasswordHash(passwordEncoder.encode(req.password()));
         adminUserRepository.save(user);
         log.info("[AdminUsers] Password changed for id={}", id);
     }
