@@ -429,6 +429,9 @@ public final class AdminDtos {
     ) {
     }
 
+    public record CancelDeletionRequest(String username) {
+    }
+
     public record AssignPlanRequest(
             @jakarta.validation.constraints.NotNull
             uz.zyrak.admin.subscription.SubscriptionPlan plan,

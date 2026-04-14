@@ -45,23 +45,36 @@ public class AccountController {
         return ResponseEntity.ok(accountService.scheduleDeletion(principal));
     }
 
+    /**
+     * Public endpoint — reachable without authentication.
+     *
+     * Three resolution paths (in priority order):
+     *   1. Authenticated principal (active account calling cancel on itself)
+     *   2. Username in request body (pending-deletion account, no JWT available)
+     *   3. JWT in Authorization header (deactivated account still holding a valid token)
+     */
     @PostMapping("/cancel-deletion")
     public ResponseEntity<AccountProfileDto> cancelDeletion(
             @AuthenticationPrincipal AdminUserDetails principal,
+            @RequestBody(required = false) CancelDeletionRequest body,
             HttpServletRequest request) {
-        // Endpoint is public so deactivated accounts can reach it.
-        // If Spring Security authenticated the request normally, use principal.
-        // Otherwise extract userId directly from the JWT in the Authorization header.
+
         if (principal != null) {
             return ResponseEntity.ok(accountService.cancelDeletion(principal.getId()));
         }
-        String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) {
-            return ResponseEntity.status(401).build();
+
+        if (body != null && body.username() != null && !body.username().isBlank()) {
+            return ResponseEntity.ok(accountService.cancelDeletionByUsername(body.username()));
         }
-        String token = header.substring(7);
-        Long userId = jwtService.extractUserId(token);
-        if (userId == null) return ResponseEntity.status(401).build();
-        return ResponseEntity.ok(accountService.cancelDeletion(userId));
+
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            Long userId = jwtService.extractUserId(header.substring(7));
+            if (userId != null) {
+                return ResponseEntity.ok(accountService.cancelDeletion(userId));
+            }
+        }
+
+        return ResponseEntity.status(401).build();
     }
 }

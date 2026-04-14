@@ -13,10 +13,13 @@ import uz.zyrak.admin.AdminRole;
 import uz.zyrak.admin.AdminUser;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.AdminUserRepository;
-import uz.zyrak.admin.auth.TelegramMiniAppValidator.MiniAppUser;
 import uz.zyrak.admin.dto.LoginRequest;
 import uz.zyrak.admin.dto.LoginResponse;
 import uz.zyrak.admin.dto.TelegramAuthRequest;
+import uz.zyrak.admin.dto.TelegramMiniAppRequest;
+import uz.zyrak.admin.auth.TelegramMiniAppValidator;
+import uz.zyrak.admin.auth.TelegramMiniAppValidator.MiniAppUser;
+import uz.zyrak.admin.auth.AccountPendingDeletionException;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
 
@@ -35,8 +38,18 @@ public class AuthService {
     private final TelegramMiniAppValidator miniAppValidator;
 
     public LoginResponse login(LoginRequest request) {
-        AdminUser user = adminUserRepository.findByUsernameAndActiveTrue(request.username())
+        // Check by username regardless of active state so pending-deletion accounts
+        // get the specific error instead of a generic "invalid credentials"
+        AdminUser user = adminUserRepository.findByUsername(request.username())
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+
+        if (user.getScheduledDeleteAt() != null) {
+            throw new AccountPendingDeletionException(user.getUsername(), user.getScheduledDeleteAt());
+        }
+
+        if (!user.isActive()) {
+            throw new DisabledException("Account is disabled");
+        }
 
         if (user.getPasswordHash() == null) {
             throw new DisabledException(
@@ -79,6 +92,9 @@ public class AuthService {
             log.info("[Auth] New user registered via Telegram: telegramId={} name={}",
                     req.id(), telegramName);
         } else {
+            if (user.getScheduledDeleteAt() != null) {
+                throw new AccountPendingDeletionException(user.getUsername(), user.getScheduledDeleteAt());
+            }
             if (!user.isActive()) {
                 throw new org.springframework.security.authentication.DisabledException(
                         "Account is disabled");
@@ -130,6 +146,9 @@ public class AuthService {
             log.info("[Auth] New user registered via Mini App: telegramId={} name={}",
                     miniAppUser.id(), telegramName);
         } else {
+            if (user.getScheduledDeleteAt() != null) {
+                throw new AccountPendingDeletionException(user.getUsername(), user.getScheduledDeleteAt());
+            }
             if (!user.isActive()) {
                 throw new DisabledException("Account is disabled");
             }

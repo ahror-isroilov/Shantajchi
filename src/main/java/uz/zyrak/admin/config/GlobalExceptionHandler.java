@@ -11,6 +11,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import uz.zyrak.admin.auth.AccountPendingDeletionException;
 import uz.zyrak.admin.subscription.PlanLimitException;
 
 import java.time.OffsetDateTime;
@@ -92,6 +93,20 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleGeneric(Exception ex) {
         log.error("[AdminAPI] Unhandled exception: {}", ex.getMessage(), ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred.");
+    }
+
+    @ExceptionHandler(AccountPendingDeletionException.class)
+    public ResponseEntity<Map<String, Object>> handlePendingDeletion(
+            AccountPendingDeletionException ex) {
+        return ResponseEntity.status(423).body(Map.of(
+                "status", 423,
+                "error", "Account Pending Deletion",
+                "errorCode", "ACCOUNT_PENDING_DELETION",
+                "username", ex.getUsername(),
+                "scheduledDeleteAt", ex.getScheduledDeleteAt().toString(),
+                "message", "This account has a pending deletion request.",
+                "timestamp", OffsetDateTime.now().toString()
+        ));
     }
 
     private ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {

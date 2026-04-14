@@ -103,6 +103,20 @@ public class AccountService {
         return toProfileDto(saved);
     }
 
+    @Transactional
+    public AccountProfileDto cancelDeletionByUsername(String username) {
+        AdminUser user = adminUserRepository.findByUsername(username)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Admin user not found"));
+        if (user.getScheduledDeleteAt() == null) {
+            throw new IllegalStateException("No deletion scheduled for this account.");
+        }
+        user.setScheduledDeleteAt(null);
+        user.setActive(true);
+        AdminUser saved = adminUserRepository.save(user);
+        log.info("[Account] Deletion cancelled by username for id={}", saved.getId());
+        return toProfileDto(saved);
+    }
+
     private AccountProfileDto toProfileDto(AdminUser user) {
         String plan = subscriptionService.getActivePlan(user.getOwnerId()).name();
         return new AccountProfileDto(

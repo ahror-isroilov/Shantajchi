@@ -16,6 +16,8 @@ public interface AdminUserRepository extends JpaRepository<AdminUser, Long> {
 
     Optional<AdminUser> findByUsernameAndActiveTrue(String username);
 
+    Optional<AdminUser> findByUsername(String username);
+
     Optional<AdminUser> findByIdAndActiveTrue(Long id);
 
     Optional<AdminUser> findByTelegramId(Long telegramId);
