@@ -8,11 +8,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
+import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChatAdministrators;
+import org.telegram.telegrambots.meta.api.methods.groupadministration.LeaveChat;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.methods.updates.DeleteWebhook;
 import org.telegram.telegrambots.meta.api.methods.updates.GetWebhookInfo;
 import org.telegram.telegrambots.meta.api.methods.updates.SetWebhook;
 import org.telegram.telegrambots.meta.api.objects.WebhookInfo;
+import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.OnboardingVerifierService.BotIdentity;
 import uz.zyrak.admin.bots.OnboardingVerifierService.OnboardingResult;
@@ -56,7 +59,6 @@ public class BotRegistryService {
         log.info("[BotRegistry] Caffeine client cache initialised (max 500 bots)");
     }
 
-    // ── Client resolution ─────────────────────────────────────────────────────
 
     public TelegramClient getClient(Long registeredBotId) {
         return clientCache.get(registeredBotId);
@@ -87,7 +89,6 @@ public class BotRegistryService {
                 .map(bot -> toBotContext(bot, bot.getGroupId()));
     }
 
-    // ── Registration ──────────────────────────────────────────────────────────
 
     @Transactional
     public RegisteredBot register(Long ownerId, String plainToken,
@@ -170,7 +171,6 @@ public class BotRegistryService {
         log.info("[BotRegistry] Deactivated bot id={} @{}", botId, bot.getBotUsername());
     }
 
-    // ── Group management (one group per bot) ──────────────────────────────────
 
     /**
      * Assigns a group to this bot. Called from the dashboard or auto-triggered
@@ -186,7 +186,6 @@ public class BotRegistryService {
         return runVerification(bot);
     }
 
-    // ── Context building ──────────────────────────────────────────────────────
 
     /**
      * Builds a BotContext for a registered bot.
@@ -211,9 +210,32 @@ public class BotRegistryService {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
 
+        TelegramClient botClient = clientCache.get(botId);
+
+        Long groupCreatorId = resolveGroupCreator(botClient, groupId);
+        if (groupCreatorId != null && !groupCreatorId.equals(bot.getOwnerId())) {
+            log.warn("[BotRegistry] Bot={} added to group={} owned by creatorId={} but bot.ownerId={}. Leaving.",
+                    botId, groupId, groupCreatorId, bot.getOwnerId());
+            leaveGroup(botClient, groupId, bot.getBotUsername());
+            sendDm(bot.getOwnerId(),
+                    "⚠️ *Bot removed from unauthorized group*\n\n"
+                            + "@" + bot.getBotUsername() + " was added to *" + groupTitle + "* "
+                            + "but that group does not belong to your account.\n"
+                            + "The bot has left automatically. Add it only to your own groups.");
+            return bot;
+        }
+
+        // Bot already assigned to a different group — leave the new group.
         if (bot.isAssigned() && !bot.getGroupId().equals(groupId)) {
-            log.warn("[BotRegistry] Bot={} already assigned to group={}. Rejecting group={}",
+            log.warn("[BotRegistry] Bot={} already assigned to group={}. Leaving new group={}.",
                     botId, bot.getGroupId(), groupId);
+            leaveGroup(botClient, groupId, bot.getBotUsername());
+            sendDm(bot.getOwnerId(),
+                    "⚠️ *Bot already assigned to another group*\n\n"
+                            + "@" + bot.getBotUsername() + " is already active in *"
+                            + (bot.getGroupTitle() != null ? bot.getGroupTitle() : String.valueOf(bot.getGroupId()))
+                            + "*.\nThe bot has left *" + groupTitle + "* automatically.\n"
+                            + "Remove it from the current group first if you want to switch.");
             return bot;
         }
 
@@ -259,7 +281,6 @@ public class BotRegistryService {
         });
     }
 
-    // ── Queries ───────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public List<RegisteredBot> listBotsForOwner(Long ownerId) {
@@ -322,7 +343,6 @@ public class BotRegistryService {
         log.info("[BotRegistry] Permanently deleted bot id={} @{}", botId, bot.getBotUsername());
     }
 
-    // ── Internal helpers ──────────────────────────────────────────────────────
 
     private TelegramClient loadClient(Long botId) {
         RegisteredBot bot = botRepo.findById(botId)
@@ -479,5 +499,31 @@ public class BotRegistryService {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return HexFormat.of().formatHex(bytes);
+    }
+
+    private Long resolveGroupCreator(TelegramClient client, Long groupId) {
+        try {
+            List<ChatMember> admins = client.execute(
+                    GetChatAdministrators.builder()
+                            .chatId(String.valueOf(groupId))
+                            .build());
+            return admins.stream()
+                    .filter(m -> "creator".equals(m.getStatus()))
+                    .map(m -> m.getUser().getId())
+                    .findFirst()
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("[BotRegistry] Could not resolve group creator for groupId={}: {}", groupId, e.getMessage());
+            return null;
+        }
+    }
+
+    private void leaveGroup(TelegramClient client, Long groupId, String botUsername) {
+        try {
+            client.execute(LeaveChat.builder().chatId(String.valueOf(groupId)).build());
+            log.info("[BotRegistry] Bot @{} left group={}", botUsername, groupId);
+        } catch (Exception e) {
+            log.warn("[BotRegistry] Failed to leave group={} for bot @{}: {}", groupId, botUsername, e.getMessage());
+        }
     }
 }

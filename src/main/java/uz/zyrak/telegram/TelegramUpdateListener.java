@@ -1,7 +1,6 @@
 package uz.zyrak.telegram;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -284,10 +283,16 @@ public class TelegramUpdateListener {
     }
 
     private void handleStart(Long chatId, Message msg, BotContext ctx) {
-        TelegramClient client = ctx != null && ctx.client() != null
-                ? ctx.client() : mainTelegramClient;
-        String welcomeText = getWelcomeText(ctx);
+        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
 
+        if (isWhiteLabel) {
+            handleWhiteLabelStart(chatId, ctx);
+        } else {
+            handleZyrakStart(chatId);
+        }
+    }
+
+    private void handleZyrakStart(Long chatId) {
         InlineKeyboardMarkup keyboard = InlineKeyboardMarkup.builder()
                 .keyboard(List.of(new InlineKeyboardRow(
                         InlineKeyboardButton.builder()
@@ -298,26 +303,40 @@ public class TelegramUpdateListener {
                 .build();
 
         try {
-            client.execute(SendMessage.builder()
+            mainTelegramClient.execute(SendMessage.builder()
                     .chatId(chatId)
-                    .text(welcomeText)
+                    .text("""
+                            Salom! Men Zyrak - biznesingiz uchun AI bot platformasi.
+                            
+                            Nima qila olaman:
+                            • Mijozlar savollariga 24/7 avtomatik javob berish
+                            • Mahsulot, narx va xizmatlar haqida ma'lumot berish
+                            • Shikoyat va so'rovlarni qabul qilib, egasiga xabar berish
+                            • O'z nomingiz va brendingiz bilan white-label bot yaratish
+                            • Bilimlar bazasi orqali aniq va izchil javoblar
+                            
+                            Botni sozlash va boshqarish uchun dashboard paneliga kiring 👇""")
                     .replyMarkup(keyboard)
                     .build());
         } catch (Exception e) {
-            log.warn("[Listener] Welcome message failed for chatId={}: {}", chatId, e.getMessage());
+            log.warn("[Listener] Zyrak start message failed for chatId={}: {}", chatId, e.getMessage());
         }
     }
 
-    private static @NonNull String getWelcomeText(BotContext ctx) {
-        String botName = ctx != null && ctx.effectiveName() != null
-                ? ctx.effectiveName() : "Zyrak";
-        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabel();
+    private void handleWhiteLabelStart(Long chatId, BotContext ctx) {
+        String botName = ctx.effectiveName();
+        String text = "Salom! Men " + botName + " - sizning guruhingiz uchun AI yordamchiman.\n\n"
+                + "Bot sozlamalari va boshqaruv @zyrakuzbot orqali amalga oshiriladi. "
+                + "Sozlamalar uchun @zyrakuzbot ga /start yuboring 👉 @zyrakuzbot";
 
-        return isWhiteLabel
-                ? "Salom! Men " + botName + " - sizning guruhingiz uchun AI yordamchiman."
-                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇"
-                : "Salom! Men Zyrak - guruhingizni jonlantiruvchi AI botman."
-                  + "Sozlamalar va boshqaruv uchun dashboard paneliga kiring 👇";
+        try {
+            ctx.client().execute(SendMessage.builder()
+                    .chatId(chatId)
+                    .text(text)
+                    .build());
+        } catch (Exception e) {
+            log.warn("[Listener] White-label start message failed for chatId={}: {}", chatId, e.getMessage());
+        }
     }
 
     // Helpers
