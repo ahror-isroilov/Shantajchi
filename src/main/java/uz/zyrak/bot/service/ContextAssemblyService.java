@@ -4,16 +4,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import uz.zyrak.admin.bots.BotContext;
-import uz.zyrak.admin.bots.BotKnowledgeService;
-import uz.zyrak.admin.bots.PersonaTemplate;
-import uz.zyrak.admin.bots.RegisteredBot;
-import uz.zyrak.admin.bots.RegisteredBotRepository;
+import uz.zyrak.admin.bots.*;
 import uz.zyrak.service.ChatContextBuffer;
 import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.StringJoiner;
 
 @Slf4j
@@ -80,10 +80,13 @@ public class ContextAssemblyService {
         boolean isBusiness = ctx != null && ctx.isBusinessPersona();
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. System prompt — persona-aware
+        // 1. Temporal context — always first so the model is never confused about date/time
+        sj.add(buildTemporalBlock());
+
+        // 2. System prompt — persona-aware
         sj.add(resolveSystemPrompt(ctx));
 
-        // 2. Business context + knowledge base (business bots) OR owner directives (Zyrak)
+        // 3. Business context + knowledge base (business bots) OR owner directives (Zyrak)
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
@@ -98,27 +101,27 @@ public class ContextAssemblyService {
             if (!directives.isBlank()) sj.add(directives);
         }
 
-        // 3. Member profiles
+        // 4. Member profiles
         MemberKnowledgeService.KnowledgeContext knowledge =
                 memberKnowledgeService.buildKnowledgeContext(groupId);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
-        // 4. Group lore — Zyrak only; business bots don't accumulate inside jokes
+        // 5. Group lore — Zyrak only; business bots don't accumulate inside jokes
         if (!isBusiness && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 5. Bot mood — Zyrak only; business bots must always be consistently helpful
+        // 6. Bot mood — Zyrak only; business bots must always be consistently helpful
         if (!isBusiness) {
             String mood = botMoodService.buildMoodBlock(groupId);
             if (!mood.isBlank()) sj.add(mood);
         }
 
-        // 6. Conversation state snapshot
+        // 7. Conversation state snapshot
         if (state != null) {
             String stateBlock = buildStateBlock(state);
             if (!stateBlock.isBlank()) sj.add(stateBlock);
         }
 
-        // 7. Recent conversation
+        // 8. Recent conversation
         List<String> recent = contextBuffer.getRecentMessages(chatId, 50);
         if (!recent.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
@@ -127,7 +130,7 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 8. Current sender
+        // 9. Current sender
         if (senderName != null && !senderName.isBlank()) {
             String senderLine = senderId != null
                     ? "[CURRENT MESSAGE FROM]: " + senderName + " (user_id=" + senderId + ")"
@@ -135,12 +138,12 @@ public class ContextAssemblyService {
             sj.add(senderLine);
         }
 
-        // 9. Task instruction — proactive path only
+        // 10. Task instruction — proactive path only
         if (reason != null) {
             sj.add(buildTaskInstruction(reason, state, isBusiness));
         }
 
-        // 10. Mimic overlay — Zyrak only
+        // 11. Mimic overlay — Zyrak only
         if (!isBusiness && mimicTarget != null && !mimicTarget.isBlank()) {
             sj.add(buildMimicOverlay(mimicTarget));
         }
@@ -255,5 +258,19 @@ public class ContextAssemblyService {
                 Do NOT announce you are mimicking anyone — just write like them naturally.
                 [END STYLE OVERLAY]
                 """.formatted(targetName);
+    }
+
+    private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");
+    private static final DateTimeFormatter DATE_FMT =
+            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter TIME_FMT =
+            DateTimeFormatter.ofPattern("HH:mm");
+
+    private String buildTemporalBlock() {
+        ZonedDateTime now = ZonedDateTime.now(TASHKENT);
+        return "[CURRENT DATE & TIME]\n"
+                + "Today: " + now.format(DATE_FMT) + "\n"
+                + "Time: " + now.format(TIME_FMT) + " (Tashkent, GMT+5)\n"
+                + "[END CURRENT DATE & TIME]";
     }
 }

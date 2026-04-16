@@ -2,10 +2,7 @@ package uz.zyrak.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
-import com.google.genai.types.Content;
-import com.google.genai.types.GenerateContentConfig;
-import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.Part;
+import com.google.genai.types.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -49,8 +46,8 @@ public class GeminiService {
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
                 .build());
-
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt, withSearch)), executor);
     }
 
     public CompletableFuture<String> generateProactive(Long groupId, String chatId,
@@ -63,8 +60,8 @@ public class GeminiService {
                 .role("user")
                 .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
                 .build());
-
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt, withSearch)), executor);
     }
 
     public CompletableFuture<String> generateMimic(Long groupId, String chatId,
@@ -88,7 +85,8 @@ public class GeminiService {
                 .build());
 
         String fullPrompt = systemPrompt + taskHint;
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt)), executor);
+        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt, withSearch)), executor);
     }
 
     private String callGemini(String model, List<Content> contents, GenerateContentConfig config) {
@@ -109,14 +107,17 @@ public class GeminiService {
         }
     }
 
-    private GenerateContentConfig buildConfig(String systemPrompt) {
-        return GenerateContentConfig.builder()
+    private GenerateContentConfig buildConfig(String systemPrompt, boolean withSearch) {
+        GenerateContentConfig.Builder builder = GenerateContentConfig.builder()
                 .temperature(1.2f)
                 .systemInstruction(Content.builder()
                         .role("system")
                         .parts(ImmutableList.of(Part.fromText(systemPrompt)))
-                        .build())
-                .build();
+                        .build());
+        if (withSearch) {
+            builder.tools(List.of(Tool.builder().googleSearch(GoogleSearch.builder().build()).build()));
+        }
+        return builder.build();
     }
 
     private String extractText(GenerateContentResponse response) {
