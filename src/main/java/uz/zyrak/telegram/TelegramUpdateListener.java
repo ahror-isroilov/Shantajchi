@@ -147,16 +147,26 @@ public class TelegramUpdateListener {
 
         touchWhiteLabelActivity(chatId, chatIdStr);
 
-        // Direct mention or reply to bot — respond immediately, skip classifier
-        if (hasText && isDirectMention(msg.getText(), ctx)) {
-            log.info("[Listener][WL] Direct mention → handleDirectReply");
-            botResponseService.handleDirectReply(chatId, msg, ctx);
-            return;
-        }
+        // Direct mention or reply to bot — run through chit-chat guard before replying
+        boolean directMention = hasText && isDirectMention(msg.getText(), ctx);
+        boolean replyToBot = isReplyToBot(msg, ctx);
 
-        if (isReplyToBot(msg, ctx)) {
-            log.info("[Listener][WL] Reply to bot → handleDirectReply");
-            botResponseService.handleDirectReply(chatId, msg, ctx);
+        if (directMention || replyToBot) {
+            String trigger = directMention ? "Direct mention" : "Reply to bot";
+            BusinessDecisionEngine.DirectEngagementDecision decision =
+                    businessDecisionEngine.decideForDirectEngagement(chatId, chatIdStr, msg, ctx);
+
+            switch (decision) {
+                case REPLY -> {
+                    log.info("[Listener][WL] {} → REPLY", trigger);
+                    botResponseService.handleDirectReply(chatId, msg, ctx);
+                }
+                case DROP_SILENT -> log.info("[Listener][WL] {} → DROP_SILENT (chit-chat)", trigger);
+                case CUTOFF -> {
+                    log.info("[Listener][WL] {} → CUTOFF (user put in stiff cooldown)", trigger);
+                    botResponseService.handleCutoffReply(chatId, msg, ctx);
+                }
+            }
             return;
         }
 
@@ -305,17 +315,14 @@ public class TelegramUpdateListener {
         try {
             mainTelegramClient.execute(SendMessage.builder()
                     .chatId(chatId)
-                    .text("""
-                            Salom! Men Zyrak - biznesingiz uchun AI bot platformasi.
-                            
-                            Nima qila olaman:
-                            • Mijozlar savollariga 24/7 avtomatik javob berish
-                            • Mahsulot, narx va xizmatlar haqida ma'lumot berish
-                            • Shikoyat va so'rovlarni qabul qilib, egasiga xabar berish
-                            • O'z nomingiz va brendingiz bilan white-label bot yaratish
-                            • Bilimlar bazasi orqali aniq va izchil javoblar
-                            
-                            Botni sozlash va boshqarish uchun dashboard paneliga kiring 👇""")
+                    .text("Salom! Men Zyrak — biznesingiz uchun AI bot platformasi.\n\n"
+                            + "Nima qila olaman:\n"
+                            + "• Mijozlar savollariga 24/7 avtomatik javob berish\n"
+                            + "• Mahsulot, narx va xizmatlar haqida ma'lumot berish\n"
+                            + "• Shikoyat va so'rovlarni qabul qilib, egasiga xabar berish\n"
+                            + "• O'z nomingiz va brendingiz bilan white-label bot yaratish\n"
+                            + "• Bilimlar bazasi orqali aniq va izchil javoblar\n\n"
+                            + "Botni sozlash va boshqarish uchun dashboard paneliga kiring 👇")
                     .replyMarkup(keyboard)
                     .build());
         } catch (Exception e) {

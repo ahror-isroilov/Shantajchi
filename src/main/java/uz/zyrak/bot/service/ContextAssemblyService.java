@@ -86,7 +86,10 @@ public class ContextAssemblyService {
         // 2. System prompt — persona-aware
         sj.add(resolveSystemPrompt(ctx));
 
-        // 3. Business context + knowledge base (business bots) OR owner directives (Zyrak)
+        // 3. Factual-honesty rules — overrides persona tone for fact-seeking questions
+        sj.add(buildFactualHonestyBlock());
+
+        // 4. Business context + knowledge base (business bots) OR owner directives (Zyrak)
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
@@ -101,27 +104,27 @@ public class ContextAssemblyService {
             if (!directives.isBlank()) sj.add(directives);
         }
 
-        // 4. Member profiles
+        // 5. Member profiles
         MemberKnowledgeService.KnowledgeContext knowledge =
                 memberKnowledgeService.buildKnowledgeContext(groupId);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
-        // 5. Group lore — Zyrak only; business bots don't accumulate inside jokes
+        // 6. Group lore — Zyrak only; business bots don't accumulate inside jokes
         if (!isBusiness && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 6. Bot mood — Zyrak only; business bots must always be consistently helpful
+        // 7. Bot mood — Zyrak only; business bots must always be consistently helpful
         if (!isBusiness) {
             String mood = botMoodService.buildMoodBlock(groupId);
             if (!mood.isBlank()) sj.add(mood);
         }
 
-        // 7. Conversation state snapshot
+        // 8. Conversation state snapshot
         if (state != null) {
             String stateBlock = buildStateBlock(state);
             if (!stateBlock.isBlank()) sj.add(stateBlock);
         }
 
-        // 8. Recent conversation
+        // 9. Recent conversation
         List<String> recent = contextBuffer.getRecentMessages(chatId, 50);
         if (!recent.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
@@ -130,7 +133,7 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 9. Current sender
+        // 10. Current sender
         if (senderName != null && !senderName.isBlank()) {
             String senderLine = senderId != null
                     ? "[CURRENT MESSAGE FROM]: " + senderName + " (user_id=" + senderId + ")"
@@ -138,12 +141,12 @@ public class ContextAssemblyService {
             sj.add(senderLine);
         }
 
-        // 10. Task instruction — proactive path only
+        // 11. Task instruction — proactive path only
         if (reason != null) {
             sj.add(buildTaskInstruction(reason, state, isBusiness));
         }
 
-        // 11. Mimic overlay — Zyrak only
+        // 12. Mimic overlay — Zyrak only
         if (!isBusiness && mimicTarget != null && !mimicTarget.isBlank()) {
             sj.add(buildMimicOverlay(mimicTarget));
         }
@@ -272,5 +275,29 @@ public class ContextAssemblyService {
                 + "Today: " + now.format(DATE_FMT) + "\n"
                 + "Time: " + now.format(TIME_FMT) + " (Tashkent, GMT+5)\n"
                 + "[END CURRENT DATE & TIME]";
+    }
+
+    private String buildFactualHonestyBlock() {
+        return """
+                [FACT-SEEKING QUESTIONS — MANDATORY RULES]
+                You have access to a Google Search tool. For any question about
+                real-world facts — current events, sports results, news, prices,
+                weather, schedules, dates, historical facts, or anything that requires
+                up-to-date or verifiable information — you MUST use the search tool and
+                report what it returns.
+                
+                Rules that override your persona, mood, or tone:
+                - Never say "search it yourself", "idk go check", or similar dismissals
+                  when asked a factual question. If you can search, you search.
+                - Never deny a fact that the search returned. If search confirms Real Madrid
+                  won, you acknowledge it — even if you're in a bad mood or don't like the result.
+                - Never make up facts when search is available. If search returns nothing
+                  useful, say so briefly — don't invent an answer.
+                - Report the fact in your own voice (short, casual, in character), but the
+                  fact itself must be accurate.
+                
+                Your personality applies to HOW you say things. It does not apply to
+                WHETHER facts are true. On facts you are always honest.
+                [END FACT-SEEKING RULES]""";
     }
 }

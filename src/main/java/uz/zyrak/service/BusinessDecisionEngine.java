@@ -47,6 +47,12 @@ public class BusinessDecisionEngine {
     private static final String COOLDOWN_PREFIX = "biz:cooldown:";
     private static final int MIN_WORD_COUNT = 3;
 
+    private static final String OFFTOPIC_PREFIX = "biz:offtopic:";
+    private static final Duration OFFTOPIC_TTL = Duration.ofMinutes(5);
+    private static final int OFFTOPIC_CUTOFF_THRESHOLD = 2;
+    private static final String STIFF_COOLDOWN_PREFIX = "biz:stiff:";
+    private static final Duration STIFF_COOLDOWN_TTL = Duration.ofMinutes(15);
+
     private static final String CLASSIFIER_SYSTEM = """
             You are a relevance filter for a business's Telegram group bot.
             A message arrived in the group. Decide if the bot should respond.
@@ -95,6 +101,73 @@ public class BusinessDecisionEngine {
         log.info("[BizDecision] Pass 1 passed. Dispatching classifier. chat={} group={}", chatId, groupId);
 
         Thread.ofVirtual().start(() -> classifyAndReply(groupId, chatId, msg, ctx));
+    }
+
+    /**
+     * Synchronously decides whether to reply to a direct engagement (direct mention or reply-to-bot)
+     * on a white-label bot. Returns REPLY to proceed, DROP_SILENT to ignore, or CUTOFF when the user
+     * crosses the chit-chat threshold and should be put into stiff cooldown with a single public
+     * notice message.
+     *
+     * Runs the same intent classifier used for Pass 2 but with stricter post-processing:
+     * legitimate intents (QUESTION / COMPLAINT / BUY_INTENT) reset the offtopic counter;
+     * CHIT_CHAT / IGNORE / !relevant increment it and, above threshold, trigger CUTOFF.
+     */
+    public DirectEngagementDecision decideForDirectEngagement(Long groupId, String chatId,
+                                                              Message msg, BotContext ctx) {
+        Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        if (userId == null || !msg.hasText()) return DirectEngagementDecision.REPLY;
+
+        if (isInStiffCooldown(chatId, userId)) {
+            log.info("[BizDecision] User {} in stiff cooldown, dropping direct engagement in chat={}",
+                    userId, chatId);
+            return DirectEngagementDecision.DROP_SILENT;
+        }
+
+        try {
+            List<String> recent = contextBuffer.getRecentMessages(chatId, 5);
+            StringBuilder prompt = new StringBuilder();
+            if (!recent.isEmpty()) {
+                prompt.append("Recent group messages for context:\n");
+                recent.forEach(m -> prompt.append(m).append("\n"));
+                prompt.append("\n");
+            }
+            prompt.append("New message to classify: \"").append(msg.getText()).append("\"");
+
+            GenerateContentResponse response = callClassifier(prompt.toString());
+            if (response == null || response.text() == null || response.text().isBlank()) {
+                return DirectEngagementDecision.REPLY;
+            }
+
+            JsonNode json = objectMapper.readTree(response.text().strip());
+            boolean relevant = json.path("relevant").asBoolean(false);
+            String intent = json.path("intent").asText("IGNORE");
+
+            log.info("[BizDecision][Direct] chat={} user={} intent={} relevant={} text=\"{}\"",
+                    chatId, userId, intent, relevant, truncate(msg.getText(), 60));
+
+            boolean isOffTopic = !relevant || "IGNORE".equals(intent) || "CHIT_CHAT".equals(intent);
+
+            if (!isOffTopic) {
+                resetOfftopicCounter(chatId, userId);
+                return DirectEngagementDecision.REPLY;
+            }
+
+            int count = incrementOfftopicCounter(chatId, userId);
+            if (count >= OFFTOPIC_CUTOFF_THRESHOLD) {
+                setStiffCooldown(chatId, userId);
+                log.info("[BizDecision] User {} crossed offtopic threshold in chat={}, entering stiff cooldown",
+                        userId, chatId);
+                return DirectEngagementDecision.CUTOFF;
+            }
+
+            return DirectEngagementDecision.DROP_SILENT;
+
+        } catch (Exception e) {
+            log.warn("[BizDecision] decideForDirectEngagement failed for chat={}: {}",
+                    chatId, e.getMessage());
+            return DirectEngagementDecision.REPLY;
+        }
     }
 
     // Pass 1 — fast rule-based filter
@@ -233,7 +306,41 @@ public class BusinessDecisionEngine {
         return COOLDOWN_PREFIX + chatId + ":" + userId;
     }
 
+    private boolean isInStiffCooldown(String chatId, Long userId) {
+        return redis.hasKey(stiffCooldownKey(chatId, userId));
+    }
+
+    private void setStiffCooldown(String chatId, Long userId) {
+        redis.opsForValue().set(stiffCooldownKey(chatId, userId), "1", STIFF_COOLDOWN_TTL);
+        redis.delete(offtopicKey(chatId, userId));
+    }
+
+    private int incrementOfftopicCounter(String chatId, Long userId) {
+        String key = offtopicKey(chatId, userId);
+        Long count = redis.opsForValue().increment(key);
+        if (count != null && count == 1) redis.expire(key, OFFTOPIC_TTL);
+        return count == null ? 0 : count.intValue();
+    }
+
+    private void resetOfftopicCounter(String chatId, Long userId) {
+        redis.delete(offtopicKey(chatId, userId));
+    }
+
+    private String stiffCooldownKey(String chatId, Long userId) {
+        return STIFF_COOLDOWN_PREFIX + chatId + ":" + userId;
+    }
+
+    private String offtopicKey(String chatId, Long userId) {
+        return OFFTOPIC_PREFIX + chatId + ":" + userId;
+    }
+
     private String truncate(String s, int max) {
         return s == null ? "" : (s.length() <= max ? s : s.substring(0, max) + "\u2026");
+    }
+
+    public enum DirectEngagementDecision {
+        REPLY,
+        DROP_SILENT,
+        CUTOFF
     }
 }

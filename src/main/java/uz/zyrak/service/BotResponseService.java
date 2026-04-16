@@ -88,6 +88,34 @@ public class BotResponseService {
         handleDirectReply(groupId, incomingMsg, null);
     }
 
+    /**
+     * Generates and sends a dynamic cutoff notice to a user who crossed the chit-chat threshold
+     * on a white-label bot. The reply is produced through the normal assembly pipeline so it
+     * comes out in the bot's configured voice, business name, and escalation contact.
+     */
+    public void handleCutoffReply(Long groupId, Message incomingMsg, BotContext ctx) {
+        String chatId = incomingMsg.getChatId().toString();
+        String senderName = resolveSenderName(incomingMsg);
+        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
+        String text = incomingMsg.getText();
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
+
+        log.info("[BotResponse] Cutoff reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
+        sendChatAction(chatId, client);
+
+        geminiService.generateCutoffNotice(groupId, chatId, senderName, senderId, text, ctx)
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) return;
+                    sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+                })
+                .exceptionally(ex -> {
+                    log.error("[BotResponse] generateCutoffNotice failed. chatId={}: {}",
+                            chatId, ex.getMessage());
+                    return null;
+                });
+    }
+
     public void handleDirectMediaReply(Long groupId, Message incomingMsg,
                                        String senderName, String userMessage, BotContext ctx) {
         String chatId = incomingMsg.getChatId().toString();

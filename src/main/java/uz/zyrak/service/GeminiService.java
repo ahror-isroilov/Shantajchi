@@ -46,8 +46,7 @@ public class GeminiService {
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
                 .build());
-        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt, withSearch)), executor);
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
     }
 
     public CompletableFuture<String> generateProactive(Long groupId, String chatId,
@@ -60,8 +59,7 @@ public class GeminiService {
                 .role("user")
                 .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
                 .build());
-        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt, withSearch)), executor);
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
     }
 
     public CompletableFuture<String> generateMimic(Long groupId, String chatId,
@@ -85,8 +83,38 @@ public class GeminiService {
                 .build());
 
         String fullPrompt = systemPrompt + taskHint;
-        boolean withSearch = ctx == null || !ctx.isBusinessPersona();
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt, withSearch)), executor);
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt)), executor);
+    }
+
+    /**
+     * Generates a one-shot cutoff notice for a white-label bot telling a specific user that
+     * their off-topic engagement will not be answered for 15 minutes. Comes out in the bot's
+     * configured voice (business name, escalation contact, style) via the normal assembly pipeline.
+     */
+    public CompletableFuture<String> generateCutoffNotice(Long groupId, String chatId,
+                                                          String senderName, Long senderId,
+                                                          String userMessage, BotContext ctx) {
+        log.info("[Gemini] Cutoff notice. group={} sender={} user_id={}", groupId, senderName, senderId);
+        String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
+
+        String cutoffTask = """
+                [TASK — what to do right now]
+                This user has been sending off-topic messages repeatedly. You must now politely
+                but firmly let them know that you only help with business-related matters, and
+                that you will NOT respond to their messages for the next 15 minutes.
+                Address them by their first name once.
+                If the business has an escalation contact, mention it as the place for non-business
+                matters. Keep it short (1-2 sentences), polite, in your configured voice.
+                Do NOT include any date, time, or apology. Do NOT argue with them.
+                [END TASK]""";
+
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
+                .build());
+
+        String fullPrompt = systemPrompt + cutoffTask;
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt)), executor);
     }
 
     private String callGemini(String model, List<Content> contents, GenerateContentConfig config) {
@@ -107,17 +135,15 @@ public class GeminiService {
         }
     }
 
-    private GenerateContentConfig buildConfig(String systemPrompt, boolean withSearch) {
-        GenerateContentConfig.Builder builder = GenerateContentConfig.builder()
+    private GenerateContentConfig buildConfig(String systemPrompt) {
+        return GenerateContentConfig.builder()
                 .temperature(1.2f)
                 .systemInstruction(Content.builder()
                         .role("system")
                         .parts(ImmutableList.of(Part.fromText(systemPrompt)))
-                        .build());
-        if (withSearch) {
-            builder.tools(List.of(Tool.builder().googleSearch(GoogleSearch.builder().build()).build()));
-        }
-        return builder.build();
+                        .build())
+                .tools(List.of(Tool.builder().googleSearch(GoogleSearch.builder().build()).build()))
+                .build();
     }
 
     private String extractText(GenerateContentResponse response) {
