@@ -84,5 +84,30 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
             @Param("now") OffsetDateTime now,
             Pageable pageable);
 
+    @Query("""
+                SELECT new uz.zyrak.admin.dto.GroupSummaryDto(
+                    g.groupId, g.title, g.active,
+                    COUNT(DISTINCT mp),
+                    bm.mood, bm.energy,
+                    COUNT(DISTINCT od),
+                    g.lastActiveAt,
+                    g.onboardingStatus,
+                    g.onboardingNotes,
+                    g.lastVerifiedAt
+                )
+                FROM Group g
+                JOIN GroupTelegramAdmin gta ON gta.id.groupId = g.groupId
+                LEFT JOIN BotMood bm ON bm.groupId = g.groupId
+                LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
+                LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
+                WHERE gta.id.telegramUserId = :telegramUserId
+                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                         g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
+            """)
+    Page<GroupSummaryDto> findGroupSummariesByTelegramUserId(
+            @Param("telegramUserId") Long telegramUserId,
+            @Param("now") OffsetDateTime now,
+            Pageable pageable);
+
     void deleteByGroupId(Long groupId);
 }

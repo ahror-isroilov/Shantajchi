@@ -45,6 +45,12 @@ public class PlanEnforcer {
         }
     }
 
+    public void requireDirectives(SubscriptionPlan plan) {
+        if (!plan.canUseDirectives()) {
+            throw new PlanLimitException("DIRECTIVES", plan, SubscriptionPlan.PRO);
+        }
+    }
+
     public void requirePersonaTypes(AdminUserDetails principal) {
         if (principal.isSuperAdmin()) return;
         SubscriptionPlan plan = principal.getPlan();
@@ -80,6 +86,12 @@ public class PlanEnforcer {
     public void requireCustomPrompt(AdminUserDetails principal) {
         if (principal.isSuperAdmin()) return;
         SubscriptionPlan plan = principal.getPlan();
+        if (!plan.canUseCustomPrompt()) {
+            throw new PlanLimitException("CUSTOM_PROMPT", plan, SubscriptionPlan.PRO);
+        }
+    }
+
+    public void requireCustomPrompt(SubscriptionPlan plan) {
         if (!plan.canUseCustomPrompt()) {
             throw new PlanLimitException("CUSTOM_PROMPT", plan, SubscriptionPlan.PRO);
         }

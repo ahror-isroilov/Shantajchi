@@ -27,6 +27,7 @@ public class AdminUserDetails implements UserDetails {
     private final String password;
     private final AdminRole role;
     private final Long ownerId;
+    private final Long telegramId;
     private final boolean active;
     private final SubscriptionPlan plan;
     private final String locale;
@@ -37,6 +38,7 @@ public class AdminUserDetails implements UserDetails {
         this.password = user.getPasswordHash();
         this.role = user.getRole();
         this.ownerId = user.getOwnerId();
+        this.telegramId = user.getTelegramId();
         this.active = user.isActive();
         this.plan = plan;
         this.locale = user.getLocale() != null ? user.getLocale() : "uz";

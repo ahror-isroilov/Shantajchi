@@ -87,6 +87,13 @@ public class AdminGroupController {
                                                                        @AuthenticationPrincipal AdminUserDetails principal,
                                                                        @RequestParam(value = "page") Integer page,
                                                                        @RequestParam(value = "size") Integer size) {
-        return ResponseEntity.ok(groupService.getMembers(groupId, principal,page,size));
+        return ResponseEntity.ok(groupService.getMembers(groupId, principal, page, size));
+    }
+
+    @GetMapping("/{groupId}/admins")
+    public ResponseEntity<List<AdminDtos.GroupTelegramAdminDto>> getGroupAdmins(
+            @PathVariable Long groupId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(groupService.listGroupAdmins(groupId, principal));
     }
 }

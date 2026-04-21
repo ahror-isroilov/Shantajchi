@@ -22,7 +22,10 @@ import uz.zyrak.bot.service.KnowledgeUpdateService;
 import uz.zyrak.bot.service.MemberKnowledgeService;
 import uz.zyrak.bot.service.MoodUpdateService;
 import uz.zyrak.bot.service.OwnerIntentClassifier;
+import uz.zyrak.group.GroupAdminSyncService;
 import uz.zyrak.group.GroupService;
+import uz.zyrak.group.repository.GroupTelegramAdminRepository;
+import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.service.*;
 
 import java.time.Instant;
@@ -34,6 +37,9 @@ import java.util.Optional;
 public class TelegramUpdateListener {
 
     private final GroupService groupService;
+    private final GroupAdminSyncService groupAdminSyncService;
+    private final GroupTelegramAdminRepository groupTelegramAdminRepo;
+    private final SubscriptionService subscriptionService;
     private final OwnerIntentClassifier ownerIntentClassifier;
     private final DecisionEngine decisionEngine;
     private final BusinessDecisionEngine businessDecisionEngine;
@@ -56,6 +62,9 @@ public class TelegramUpdateListener {
 
 
     public TelegramUpdateListener(GroupService groupService,
+                                  GroupAdminSyncService groupAdminSyncService,
+                                  GroupTelegramAdminRepository groupTelegramAdminRepo,
+                                  SubscriptionService subscriptionService,
                                   OwnerIntentClassifier ownerIntentClassifier,
                                   DecisionEngine decisionEngine,
                                   BusinessDecisionEngine businessDecisionEngine,
@@ -71,6 +80,9 @@ public class TelegramUpdateListener {
                                   BotRegistryService botRegistryService,
                                   @Value("${bot.telegram.username}") String mainBotUsername) {
         this.groupService = groupService;
+        this.groupAdminSyncService = groupAdminSyncService;
+        this.groupTelegramAdminRepo = groupTelegramAdminRepo;
+        this.subscriptionService = subscriptionService;
         this.ownerIntentClassifier = ownerIntentClassifier;
         this.decisionEngine = decisionEngine;
         this.businessDecisionEngine = businessDecisionEngine;
@@ -96,6 +108,11 @@ public class TelegramUpdateListener {
     public void onUpdate(Update update, BotContext ctx) {
         if (update.hasMyChatMember()) {
             handleMyChatMember(update.getMyChatMember(), ctx);
+            return;
+        }
+
+        if (update.hasChatMember()) {
+            handleChatMemberUpdate(update.getChatMember(), ctx);
             return;
         }
 
@@ -198,19 +215,31 @@ public class TelegramUpdateListener {
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
 
-        // Owner directive check — Zyrak only
-        if (userId != null) {
+        // Directive check — fires for the group owner AND any Telegram admin whose owner has directives enabled
+        if (userId != null && isAddressedToBot(msg, ctx)) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
-            if (ownerId.isPresent() && ownerId.get().equals(userId) && isAddressedToBot(msg, ctx)) {
+            boolean isOwner = ownerId.isPresent() && ownerId.get().equals(userId);
+            boolean isGroupAdmin = !isOwner
+                    && groupTelegramAdminRepo.existsByIdGroupIdAndIdTelegramUserId(chatId, userId);
+
+            boolean canRunDirective = isOwner
+                    || (isGroupAdmin && ownerId.isPresent()
+                    && subscriptionService.getActivePlan(ownerId.get()).canUseDirectives());
+
+            if (canRunDirective) {
+                // For plan check inside classifier, pass the owner's id (not the admin's)
+                Long directiveIssuerId = isOwner ? userId : ownerId.get();
+
                 String textToClassify = hasVoice
                         ? mediaPreprocessor.processVoiceSync(msg, sender, chatId, ctx)
                         : msg.getText();
 
                 boolean wasDirective = ownerIntentClassifier.classify(
-                        chatId, userId, chatIdStr, textToClassify, botResponseService);
+                        chatId, directiveIssuerId, chatIdStr, textToClassify, botResponseService);
 
                 if (wasDirective) {
-                    log.info("[Listener] Owner directive handled — skipping normal flow");
+                    log.info("[Listener] Directive handled by {} (isOwner={} isAdmin={}) — skipping normal flow",
+                            userId, isOwner, isGroupAdmin);
                     touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
                     return;
                 }
@@ -440,6 +469,27 @@ public class TelegramUpdateListener {
                 case "left", "kicked" -> groupService.onBotRemoved(chat.getId());
                 default -> log.debug("[Listener] Unhandled member status: {}", status);
             }
+        }
+    }
+
+    private void handleChatMemberUpdate(ChatMemberUpdated update, BotContext ctx) {
+        if (ctx != null && ctx.isWhiteLabel()) return;
+
+        Long groupId = update.getChat().getId();
+        if (groupId == null || groupId > 0) return;
+
+        var user = update.getNewChatMember().getUser();
+        if (user == null || Boolean.TRUE.equals(user.getIsBot())) return;
+
+        Long telegramUserId = user.getId();
+        String newStatus = update.getNewChatMember().getStatus();
+
+        log.info("[Listener] chat_member: group={} user={} newStatus={}", groupId, telegramUserId, newStatus);
+
+        if ("administrator".equals(newStatus) || "creator".equals(newStatus)) {
+            groupAdminSyncService.onAdminPromoted(groupId, telegramUserId, newStatus);
+        } else {
+            groupAdminSyncService.onAdminDemoted(groupId, telegramUserId);
         }
     }
 

@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.telegram.telegrambots.meta.api.methods.GetMe;
-import org.telegram.telegrambots.meta.api.methods.groupadministration.GetChatAdministrators;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.chat.Chat;
 import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
@@ -31,12 +30,20 @@ public class GroupService {
     private final BotMoodRepository botMoodRepository;
     private final TelegramClient telegramClient;
     private final OnboardingVerifierService verifier;
+    private final GroupAdminSyncService groupAdminSyncService;
 
     @Transactional
     public void onBotAdded(Chat chat, Long addedBy) {
         Long groupId = chat.getId();
         String title = chat.getTitle();
-        Long ownerId = resolveGroupCreator(groupId, addedBy);
+
+        // Single API call: sync admins, then extract creator from the returned list
+        List<ChatMember> admins = groupAdminSyncService.syncAdmins(groupId, telegramClient);
+        Long ownerId = admins.stream()
+                .filter(m -> "creator".equals(m.getStatus()))
+                .map(m -> m.getUser().getId())
+                .findFirst()
+                .orElse(addedBy);
 
         Optional<Group> existing = groupRepository.findByGroupId(groupId);
 
@@ -145,27 +152,6 @@ public class GroupService {
             group.setLastVerifiedAt(OffsetDateTime.now());
             groupRepository.saveAndFlush(group);
             return OnboardingResult.blocked(group.getTitle(), List.of("Verification failed: " + e.getMessage()));
-        }
-    }
-
-    private Long resolveGroupCreator(Long groupId, Long fallback) {
-        try {
-            List<ChatMember> admins = telegramClient.execute(
-                    GetChatAdministrators.builder()
-                            .chatId(String.valueOf(groupId))
-                            .build()
-            );
-
-            return admins.stream()
-                    .filter(m -> "creator".equals(m.getStatus()))
-                    .map(m -> m.getUser().getId())
-                    .findFirst()
-                    .orElse(fallback);
-
-        } catch (Exception e) {
-            log.warn("[GroupService] Could not resolve group creator for {}: {} — using addedBy={}",
-                    groupId, e.getMessage(), fallback);
-            return fallback;
         }
     }
 }

@@ -439,4 +439,11 @@ public final class AdminDtos {
             String notes
     ) {
     }
+
+    public record GroupTelegramAdminDto(
+            Long telegramUserId,
+            String role,
+            OffsetDateTime syncedAt
+    ) {
+    }
 }
