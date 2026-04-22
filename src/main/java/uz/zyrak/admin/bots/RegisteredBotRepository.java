@@ -42,4 +42,16 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
     Page<RegisteredBot> findByOwnerId(Long ownerId, Pageable pageable);
 
     Optional<RegisteredBot> findByIdAndOwnerId(Long id, Long ownerId);
+
+    @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true", nativeQuery = true)
+    long countAllActive();
+
+    @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true AND group_id IS NOT NULL", nativeQuery = true)
+    long countAssigned();
+
+    @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true AND onboarding_status = :status", nativeQuery = true)
+    long countByOnboardingStatus(@Param("status") String status);
+
+    @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true AND registered_at >= :since", nativeQuery = true)
+    long countRegisteredAfter(@Param("since") java.time.OffsetDateTime since);
 }

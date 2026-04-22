@@ -53,4 +53,16 @@ public interface AdminUserRepository extends JpaRepository<AdminUser, Long> {
             Pageable pageable);
 
     List<AdminUser> findByScheduledDeleteAtBefore(OffsetDateTime cutoff);
+
+    @Query("SELECT COUNT(u) FROM AdminUser u WHERE u.role = 'OWNER' AND u.active = true")
+    long countActiveOwners();
+
+    @Query("SELECT COUNT(u) FROM AdminUser u WHERE u.role = 'OWNER' AND u.active = true AND u.createdAt >= :since")
+    long countActiveOwnersCreatedAfter(@Param("since") OffsetDateTime since);
+
+    @Query("SELECT COUNT(u) FROM AdminUser u WHERE u.role = 'OWNER' AND u.active = true AND u.telegramId IS NOT NULL")
+    long countTelegramOwners();
+
+    @Query("SELECT COUNT(u) FROM AdminUser u WHERE u.role = 'OWNER' AND u.active = true AND u.passwordHash IS NOT NULL")
+    long countClassicOwners();
 }

@@ -27,4 +27,23 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     @Query("UPDATE Subscription s SET s.status = 'expired' " +
             "WHERE s.status = 'active' AND s.expiresAt IS NOT NULL AND s.expiresAt < :now")
     int expireAllOverdue(@Param("now") java.time.OffsetDateTime now);
+
+    @Query(value = """
+            SELECT s.plan, COUNT(*) AS cnt
+            FROM subscriptions s
+            WHERE s.status = 'active'
+            GROUP BY s.plan
+            """, nativeQuery = true)
+    List<Object[]> countActivePlanDistribution();
+
+    @Query(value = """
+            SELECT COUNT(*) FROM subscriptions
+            WHERE status = 'active'
+              AND plan != 'FREE'
+              AND expires_at IS NOT NULL
+              AND expires_at BETWEEN :now AND :horizon
+            """, nativeQuery = true)
+    long countExpiringPaidSubscriptions(
+            @Param("now") java.time.OffsetDateTime now,
+            @Param("horizon") java.time.OffsetDateTime horizon);
 }

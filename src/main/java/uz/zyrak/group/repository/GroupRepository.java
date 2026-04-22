@@ -110,4 +110,27 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
             Pageable pageable);
 
     void deleteByGroupId(Long groupId);
+
+    @Query(value = "SELECT COUNT(*) FROM groups WHERE added_at >= :since", nativeQuery = true)
+    long countGroupsAddedAfter(@Param("since") OffsetDateTime since);
+
+    @Query(value = "SELECT COUNT(*) FROM groups WHERE active = true AND last_active_at >= :since", nativeQuery = true)
+    long countGroupsLastActiveAfter(@Param("since") OffsetDateTime since);
+
+    @Query(value = "SELECT COUNT(*) FROM groups WHERE onboarding_status = 'blocked'", nativeQuery = true)
+    long countBlockedGroups();
+
+    @Query(value = """
+            SELECT g.owner_id,
+                   COUNT(DISTINCT g.group_id)                        AS group_count,
+                   COUNT(DISTINCT mp.user_id)                        AS member_count,
+                   MAX(g.last_active_at)                             AS last_activity
+            FROM groups g
+            LEFT JOIN member_profiles mp ON mp.group_id = g.group_id
+            WHERE g.active = true
+            GROUP BY g.owner_id
+            ORDER BY last_activity DESC NULLS LAST
+            LIMIT 5
+            """, nativeQuery = true)
+    List<Object[]> findTopOwners();
 }

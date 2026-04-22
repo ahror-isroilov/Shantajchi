@@ -76,4 +76,21 @@ public interface BotInteractionRepository extends JpaRepository<BotInteraction, 
             "AND i.needsHandoff = true " +
             "AND i.occurredAt >= :since")
     long countPendingHandoff(@Param("botId") Long botId, @Param("since") OffsetDateTime since);
+
+    @Query(value = "SELECT COUNT(*) FROM bot_interactions WHERE occurred_at >= :since", nativeQuery = true)
+    long countAllSince(@Param("since") OffsetDateTime since);
+
+    @Query(value = "SELECT COUNT(*) FROM bot_interactions WHERE occurred_at >= :since AND was_answered = true", nativeQuery = true)
+    long countAnsweredSince(@Param("since") OffsetDateTime since);
+
+    @Query(value = "SELECT COUNT(*) FROM bot_interactions WHERE occurred_at >= :since AND needs_handoff = true", nativeQuery = true)
+    long countHandoffSince(@Param("since") OffsetDateTime since);
+
+    @Query(value = """
+            SELECT intent, COUNT(*) AS cnt
+            FROM bot_interactions
+            WHERE occurred_at >= :since
+            GROUP BY intent
+            """, nativeQuery = true)
+    List<Object[]> countByIntentSince(@Param("since") OffsetDateTime since);
 }

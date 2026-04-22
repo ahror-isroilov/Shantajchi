@@ -446,4 +446,54 @@ public final class AdminDtos {
             OffsetDateTime syncedAt
     ) {
     }
+
+    public record TopOwnerDto(
+            Long ownerId,
+            String displayName,
+            int groupCount,
+            int memberCount,
+            OffsetDateTime lastActivity
+    ) {
+    }
+
+    public record PlatformSummaryDto(
+            // User growth
+            long totalOwners,
+            long newOwnersLast7d,
+            long newOwnersLast30d,
+            long telegramLoginCount,
+            long classicLoginCount,
+
+            // Platform reach
+            long totalGroups,
+            long activeGroups,
+            long groupsAddedLast7d,
+            long groupsAddedLast30d,
+            long groupsLastActiveLast24h,
+            long groupsLastActiveLast7d,
+            long blockedGroups,
+            long totalMembers,
+
+            // Subscriptions
+            Map<String, Long> planDistribution,
+            long expiringNext7d,
+
+            // Bot health
+            long totalRegisteredBots,
+            long assignedBots,
+            long healthyBots,
+            long warningBots,
+            long blockedBots,
+            long botsAddedLast7d,
+
+            // Interaction stats (last 7 days, platform-wide)
+            long totalInteractions7d,
+            double answeredRatePct7d,
+            double handoffRatePct7d,
+            Map<String, Long> intentDistribution7d,
+
+            // Top 5 most recently active owners
+            List<TopOwnerDto> topOwners
+    ) {
+    }
 }
