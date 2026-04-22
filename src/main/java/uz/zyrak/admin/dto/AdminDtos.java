@@ -408,7 +408,8 @@ public final class AdminDtos {
             String telegramName,
             boolean hasPassword,
             OffsetDateTime scheduledDeleteAt,
-            OffsetDateTime createdAt
+            OffsetDateTime createdAt,
+            String token
     ) {
     }
 

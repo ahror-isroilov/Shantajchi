@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUser;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.AdminUserRepository;
+import uz.zyrak.admin.auth.JwtService;
 import uz.zyrak.admin.dto.AdminDtos.*;
 import uz.zyrak.admin.subscription.SubscriptionService;
 
@@ -25,6 +26,7 @@ public class AccountService {
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final SubscriptionService subscriptionService;
+    private final JwtService jwtService;
 
     @Transactional(readOnly = true)
     public AccountProfileDto getProfile(AdminUserDetails principal) {
@@ -35,6 +37,7 @@ public class AccountService {
     @Transactional
     public AccountProfileDto updateProfile(AdminUserDetails principal, UpdateProfileRequest req) {
         AdminUser user = requireUser(principal.getId());
+        boolean usernameChanged = false;
 
         if (req.displayName() != null) {
             user.setDisplayName(req.displayName().isBlank() ? null : req.displayName().trim());
@@ -48,12 +51,21 @@ public class AccountService {
                     throw new IllegalStateException("Username already taken: " + newUsername);
                 }
                 user.setUsername(newUsername);
+                usernameChanged = true;
             }
         }
 
         AdminUser saved = adminUserRepository.save(user);
-        log.info("[Account] Profile updated for id={}", saved.getId());
-        return toProfileDto(saved);
+        log.info("[Account] Profile updated for id={} usernameChanged={}", saved.getId(), usernameChanged);
+
+        String newToken = null;
+        if (usernameChanged) {
+            var plan = subscriptionService.getActivePlan(saved.getOwnerId());
+            newToken = jwtService.generateToken(new AdminUserDetails(saved, plan));
+            log.info("[Account] Fresh JWT issued after username change for id={}", saved.getId());
+        }
+
+        return toProfileDto(saved, newToken);
     }
 
     @Transactional
@@ -118,6 +130,10 @@ public class AccountService {
     }
 
     private AccountProfileDto toProfileDto(AdminUser user) {
+        return toProfileDto(user, null);
+    }
+
+    private AccountProfileDto toProfileDto(AdminUser user, String token) {
         String plan = subscriptionService.getActivePlan(user.getOwnerId()).name();
         return new AccountProfileDto(
                 user.getId(),
@@ -132,7 +148,8 @@ public class AccountService {
                 user.getTelegramName(),
                 user.hasPassword(),
                 user.getScheduledDeleteAt(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                token
         );
     }
 
