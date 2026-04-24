@@ -36,7 +36,7 @@ public class MoodUpdateService {
             ChatContextBuffer contextBuffer,
             ObjectMapper objectMapper,
             GeminiKeyPool keyPool,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.botMoodService = botMoodService;
         this.contextBuffer = contextBuffer;

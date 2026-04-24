@@ -81,8 +81,8 @@ public class PersonaGenerationService {
 
     public PersonaGenerationService(GeminiKeyPool keyPool,
                                     ObjectMapper objectMapper,
-                                    @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String liteModelId,
-                                    @Value("${bot.gemini.model:gemini-2.0-flash}") String modelId) {
+                                    @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId,
+                                    @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId) {
         this.keyPool = keyPool;
         this.objectMapper = objectMapper;
         this.liteModelId = liteModelId;

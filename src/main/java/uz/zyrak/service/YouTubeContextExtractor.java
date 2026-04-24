@@ -3,10 +3,7 @@ package uz.zyrak.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
-import com.google.genai.types.Content;
-import com.google.genai.types.GenerateContentConfig;
-import com.google.genai.types.Part;
-import com.google.genai.types.Schema;
+import com.google.genai.types.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -21,7 +18,7 @@ import java.util.regex.Pattern;
 /**
  * Detects YouTube URLs in incoming messages and uses Gemini to determine
  * whether the user intends to discuss the video — rather than just sharing it.
- * <p>
+ *
  * The URL is found via regex. The intent is classified by the lite Gemini model
  * using the full message text and conversation context, so it works regardless
  * of language, phrasing style, or cultural context.
@@ -70,7 +67,7 @@ public class YouTubeContextExtractor {
     public YouTubeContextExtractor(GeminiKeyPool keyPool,
                                    ChatContextBuffer contextBuffer,
                                    ObjectMapper objectMapper,
-                                   @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String liteModelId) {
+                                   @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String liteModelId) {
         this.keyPool = keyPool;
         this.contextBuffer = contextBuffer;
         this.objectMapper = objectMapper;
@@ -80,7 +77,7 @@ public class YouTubeContextExtractor {
     /**
      * Returns the canonical YouTube URL if a video URL is present AND Gemini
      * determines the user wants the video to be analyzed. Returns null otherwise.
-     * <p>
+     *
      * Falls back to null on any classifier failure — safe default is no video context.
      */
     public String extractIfIntentional(Message msg) {
@@ -157,6 +154,7 @@ public class YouTubeContextExtractor {
 
                 log.debug("[YouTube] Classifier: wants={} confidence={}", wants, confidence);
 
+                // Accept high and medium confidence — reject low even if true
                 return wants && !"low".equals(confidence);
 
             } catch (Exception e) {
@@ -178,6 +176,10 @@ public class YouTubeContextExtractor {
     private String findYouTubeUrl(String text) {
         Matcher m = YT_PATTERN.matcher(text);
         if (!m.find()) return null;
+
+        // Group 1: youtu.be/<id> (may be null if bare youtu.be with no path)
+        // Group 2: youtube.com/shorts|embed|live/<id>
+        // Group 3: youtube.com/watch?v=<id>
         String videoId = m.group(1) != null ? m.group(1)
                 : m.group(2) != null ? m.group(2)
                   : m.group(3);
@@ -186,6 +188,8 @@ public class YouTubeContextExtractor {
             return "https://www.youtube.com/watch?v=" + videoId;
         }
 
+        // Bare youtu.be with no video ID — return the matched URL as-is for context
+        // The classifier can still detect intent even without a canonical video ID
         String matched = m.group(0);
         if (matched.toLowerCase().contains("youtu.be")) {
             String url = matched.startsWith("http") ? matched : "https://" + matched;

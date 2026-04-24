@@ -91,7 +91,7 @@ public class DecisionEngine {
                           BotRegistryService botRegistryService,
                           MemberProfileRepository memberProfileRepo,
                           GeminiKeyPool keyPool,
-                          @Value("${bot.gemini.lite-model:gemini-2.0-flash}") String modelId) {
+                          @Value("${bot.gemini.lite-model:gemini-3.1-flash-lite-preview}") String modelId) {
         this.redis = redis;
         this.botResponseService = botResponseService;
         this.reactionService = reactionService;

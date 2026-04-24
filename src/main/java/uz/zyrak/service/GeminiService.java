@@ -34,7 +34,7 @@ public class GeminiService {
     public GeminiService(
             GeminiKeyPool keyPool,
             ContextAssemblyService contextAssembly,
-            @Value("${bot.gemini.model-id:gemini-2.0-flash}") String modelId
+            @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.keyPool = keyPool;
         this.contextAssembly = contextAssembly;
