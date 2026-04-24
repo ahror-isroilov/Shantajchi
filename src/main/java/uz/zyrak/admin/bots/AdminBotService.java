@@ -113,6 +113,17 @@ public class AdminBotService {
         }
 
         bot.setPersonaTemplate(newPersona);
+
+        // When switching away from CUSTOM, clear the generated persona fields so
+        // the old custom system instructions don't bleed into the new persona's context.
+        if (newPersona != PersonaTemplate.CUSTOM) {
+            bot.setPersonality(null);
+            bot.setPersonaDescription(null);
+            bot.setPersonaIcon(null);
+            bot.setPersonaColor(null);
+            bot.setChitChatMode(false);
+        }
+
         botRepo.save(bot);
 
         if (principal.isSuperAdmin() && bot.getOwnerId() != null) {

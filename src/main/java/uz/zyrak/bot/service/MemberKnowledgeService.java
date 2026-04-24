@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.bot.MemberProfile;
-import uz.zyrak.bot.MemberProfileId;
 import uz.zyrak.bot.MemberQuote;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.MemberQuoteRepository;
@@ -38,22 +37,11 @@ public class MemberKnowledgeService {
                              String username, String traits, String botAttitude,
                              String speechStyle, String catchphrases,
                              String jokePatterns) {
-        MemberProfileId id = new MemberProfileId(groupId, userId);
-        MemberProfile profile = memberProfileRepository.findById(id)
-                .orElseGet(() -> MemberProfile.builder()
-                        .id(id)
-                        .build());
-
-        if (name         != null && !name.isBlank())         profile.setName(name);
-        if (username     != null && !username.isBlank())     profile.setUsername(username);
-        if (traits       != null && !traits.isBlank())       profile.setTraits(traits);
-        if (botAttitude  != null && !botAttitude.isBlank())  profile.setBotAttitude(botAttitude);
-        if (speechStyle  != null && !speechStyle.isBlank())  profile.setSpeechStyle(speechStyle);
-        if (catchphrases != null && !catchphrases.isBlank()) profile.setCatchphrases(catchphrases);
-        if (jokePatterns != null && !jokePatterns.isBlank()) profile.setJokePatterns(jokePatterns);
-        profile.setLastUpdated(OffsetDateTime.now());
-
-        memberProfileRepository.save(profile);
+        memberProfileRepository.upsert(
+                groupId, userId, name, username, traits,
+                botAttitude, speechStyle, catchphrases, jokePatterns,
+                OffsetDateTime.now()
+        );
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);
     }
 

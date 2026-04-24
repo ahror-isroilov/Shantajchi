@@ -22,7 +22,7 @@ public class GroupLore {
     private String summary;
 
     @Builder.Default
-    @Column(name = "type", nullable = false)
+    @Column(name = "type", nullable = false, columnDefinition = "lore_type")
     private String type = "INSIDE_JOKE";
 
     @Builder.Default

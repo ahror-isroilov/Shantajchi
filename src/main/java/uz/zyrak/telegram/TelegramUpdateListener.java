@@ -105,7 +105,7 @@ public class TelegramUpdateListener {
 
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
-                null, PersonaTemplate.ZYRAK, null, null,false,50, mainTelegramClient);
+                null, PersonaTemplate.ZYRAK, null, null, false, (short) 100, mainTelegramClient);
         onUpdate(update, ctx);
     }
 
@@ -214,7 +214,10 @@ public class TelegramUpdateListener {
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         String replyToName = resolveReplyToName(msg);
 
-        if (!groupService.isActiveGroup(chatId)) {
+        // White-label chit-chat bots don't have rows in the `groups` table —
+        // their group membership is tracked via registered_bots.group_id.
+        // The BotContext being non-null already guarantees the group is valid.
+        if (!ctx.isWhiteLabel() && !groupService.isActiveGroup(chatId)) {
             log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
         }
@@ -236,8 +239,8 @@ public class TelegramUpdateListener {
             }
         }
 
-        // Directive check — fires for the group owner AND any Telegram admin whose owner has directives enabled
-        if (userId != null && isAddressedToBot(msg, ctx)) {
+        // Directive check — only for main Zyrak bot groups (not white-label chit-chat)
+        if (!ctx.isWhiteLabel() && userId != null && isAddressedToBot(msg, ctx)) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             boolean isOwner = ownerId.isPresent() && ownerId.get().equals(userId);
             boolean isGroupAdmin = !isOwner
