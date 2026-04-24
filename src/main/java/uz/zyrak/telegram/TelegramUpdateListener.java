@@ -234,7 +234,7 @@ public class TelegramUpdateListener {
             if (youtubeUrl != null) {
                 log.info("[Listener] YouTube intent detected for group={} url={}", chatId, youtubeUrl);
                 botResponseService.handleVideoReply(chatId, msg, sender, youtubeUrl, ctx);
-                touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
                 return;
             }
         }
@@ -264,12 +264,12 @@ public class TelegramUpdateListener {
                 if (wasDirective) {
                     log.info("[Listener] Directive handled by {} (isOwner={} isAdmin={}) — skipping normal flow",
                             userId, isOwner, isGroupAdmin);
-                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
                     return;
                 }
 
                 if (hasVoice && textToClassify != null) {
-                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
                     conversationStateService.maybeSnapshot(chatId, chatIdStr);
                     decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
                     return;
@@ -280,7 +280,7 @@ public class TelegramUpdateListener {
         // Push to context buffer
         handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
 
-        touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+        touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
         conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
         if (hasVoice || hasPhoto) {
@@ -331,12 +331,18 @@ public class TelegramUpdateListener {
     }
 
     private void touchZyrakActivity(Long chatId, String chatIdStr, Long userId,
-                                    String sender, String username) {
-        groupService.touchLastActive(chatId);
+                                    String sender, String username, BotContext ctx) {
+        // Redis timestamp update — applies to all groups including white-label chit-chat bots
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
                 String.valueOf(Instant.now().getEpochSecond())
         );
+
+        // DB-backed operations are scoped to the `groups` table and only apply to Zyrak groups.
+        // White-label bot groups are tracked in `registered_bots`, not `groups` — skip to avoid FK violations.
+        if (ctx != null && ctx.isWhiteLabel()) return;
+
+        groupService.touchLastActive(chatId);
         if (userId != null) {
             memberKnowledgeService.upsertMember(
                     chatId, userId, sender, username, null, null, null, null, null);
