@@ -196,6 +196,9 @@ public final class AdminDtos {
             String businessDescription,
             String escalationContact,
             String customInstructions,
+            String personaDescription,
+            String personaIcon,
+            String personaColor,
             boolean active,
             Long groupId,
             String groupTitle,
@@ -205,6 +208,21 @@ public final class AdminDtos {
             List<String> fixSteps,
             OffsetDateTime lastVerifiedAt,
             OffsetDateTime registeredAt
+    ) {
+    }
+
+    public record OptimizePersonaDescriptionRequest(
+            @jakarta.validation.constraints.NotBlank String description
+    ) {
+    }
+
+    public record OptimizePersonaDescriptionResponse(
+            String optimizedDescription
+    ) {
+    }
+
+    public record GeneratePersonaRequest(
+            @jakarta.validation.constraints.NotBlank String description
     ) {
     }
 

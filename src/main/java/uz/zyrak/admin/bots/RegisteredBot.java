@@ -54,6 +54,15 @@ public class RegisteredBot {
     @Column(name = "personality", columnDefinition = "TEXT")
     private String personality;
 
+    @Column(name = "persona_description", columnDefinition = "TEXT")
+    private String personaDescription;
+
+    @Column(name = "persona_icon", length = 10)
+    private String personaIcon;
+
+    @Column(name = "persona_color", length = 7)
+    private String personaColor;
+
     @Column(name = "group_id")
     private Long groupId;
 

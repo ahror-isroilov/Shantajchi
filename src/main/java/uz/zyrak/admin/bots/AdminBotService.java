@@ -27,6 +27,7 @@ public class AdminBotService {
     private final KnowledgeImportService importService;
     private final PlanEnforcer planEnforcer;
     private final SubscriptionService subscriptionService;
+    private final PersonaGenerationService personaGenerationService;
 
     // List
 
@@ -305,6 +306,9 @@ public class AdminBotService {
                 bot.getBusinessDescription(),
                 bot.getEscalationContact(),
                 bot.getCustomInstructions(),
+                bot.getPersonaDescription(),
+                bot.getPersonaIcon(),
+                bot.getPersonaColor(),
                 bot.isActive(),
                 bot.getGroupId(),
                 bot.getGroupTitle(),
@@ -315,6 +319,41 @@ public class AdminBotService {
                 bot.getLastVerifiedAt(),
                 bot.getRegisteredAt()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public OptimizePersonaDescriptionResponse optimizePersonaDescription(
+            Long botId, OptimizePersonaDescriptionRequest req, AdminUserDetails principal) {
+        RegisteredBot bot = requireAccessibleBot(botId, principal);
+        if (!principal.isSuperAdmin()) planEnforcer.requireCustomPersona(principal);
+        if (bot.getPersonaTemplate() != PersonaTemplate.CUSTOM) {
+            throw new IllegalStateException("Bot is not using CUSTOM persona");
+        }
+        String optimized = personaGenerationService.optimizeDescription(req.description());
+        return new OptimizePersonaDescriptionResponse(optimized);
+    }
+
+    @Transactional
+    public RegisteredBotDetailDto generatePersona(
+            Long botId, GeneratePersonaRequest req, AdminUserDetails principal) {
+        RegisteredBot bot = requireAccessibleBot(botId, principal);
+        if (!principal.isSuperAdmin()) planEnforcer.requireCustomPersona(principal);
+        if (bot.getPersonaTemplate() != PersonaTemplate.CUSTOM) {
+            throw new IllegalStateException("Bot is not using CUSTOM persona");
+        }
+
+        PersonaGenerationService.GenerationResult result =
+                personaGenerationService.generatePersona(req.description(), bot.getBotName());
+
+        bot.setPersonaDescription(req.description());
+        bot.setPersonality(result.systemInstructions());
+        bot.setPersonaIcon(result.icon());
+        bot.setPersonaColor(result.color());
+        botRepo.save(bot);
+
+        log.info("[AdminBot] Custom persona generated for bot={} icon={} color={}",
+                botId, result.icon(), result.color());
+        return toDetailDto(bot);
     }
 
     // Knowledge import

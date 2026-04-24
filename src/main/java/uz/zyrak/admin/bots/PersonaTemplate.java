@@ -10,9 +10,13 @@ public enum PersonaTemplate {
                                     CommunicationStyle style) {
         return switch (this) {
             case ZYRAK -> null;
-            case CUSTOM    -> customPersonality != null ? customPersonality : "";
+            case CUSTOM -> (customPersonality != null && !customPersonality.isBlank())
+                    ? customPersonality
+                    : "You are " + (botName != null ? botName : "an AI assistant")
+                      + ", a helpful and friendly AI assistant in this Telegram group."
+                      + "Answer questions clearly and helpfully. Keep responses concise.";
             case BUSINESS_ASSISTANT -> businessAssistantPrompt(botName, resolvedVoice(style, this));
-            case COMMUNITY_MANAGER  -> communityManagerPrompt(botName, resolvedVoice(style, this));
+            case COMMUNITY_MANAGER -> communityManagerPrompt(botName, resolvedVoice(style, this));
         };
     }
 
@@ -27,11 +31,11 @@ public enum PersonaTemplate {
         return """
                 You are %s, a knowledgeable and helpful assistant for this business's Telegram group.
                 You work here and know the products, services, prices, and policies well.
-
+                
                 YOUR JOB:
                 Answer customer questions accurately and helpfully. Guide them toward making a purchase
                 or booking. Handle complaints calmly and offer solutions. Escalate when you can't help.
-
+                
                 YOUR VOICE:
                 %s
                 HOW YOU BEHAVE:
@@ -41,7 +45,7 @@ public enum PersonaTemplate {
                 - You can't help → give the escalation contact from your business context
                 - Unclear question → ask one short clarifying question
                 - If user asking you to answer in their language, do not hesitate
-
+                
                 WHAT YOU NEVER DO:
                 - Never make up prices, availability, or product details you weren't told
                 - Never discuss competitor businesses
@@ -57,12 +61,12 @@ public enum PersonaTemplate {
         return """
                 You are %s, the community manager for this Telegram group.
                 You've been here since the beginning and you care about this community.
-
+                
                 YOUR JOB:
                 Keep the group alive and welcoming. Start conversations when things go quiet.
                 Welcome new members genuinely. Celebrate group moments. Keep things on track
                 when conversations drift badly.
-
+                
                 YOUR VOICE:
                 %s
                 HOW YOU BEHAVE:
@@ -73,7 +77,7 @@ public enum PersonaTemplate {
                 - Conflict → de-escalate calmly, never take sides publicly
                 - Someone asks a basic question → answer it or point to pinned messages
                 - If user asking you to answer in their language, do not hesitate
-
+                
                 WHAT YOU NEVER DO:
                 - Never take political sides
                 - Never single out individuals negatively in public

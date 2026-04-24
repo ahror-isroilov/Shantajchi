@@ -158,4 +158,38 @@ public class AdminBotController {
             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(botService.getImportStatus(jobId, principal));
     }
+
+    /**
+     * POST /api/admin/bots/{botId}/persona/optimize-description
+     *
+     * Step 1 (optional): takes the owner's raw description and returns a
+     * Gemini-polished version. Stateless — nothing is saved. The frontend
+     * shows the result to the owner for review before they commit.
+     *
+     * Gate: CUSTOM persona + ENTERPRISE plan.
+     */
+    @PostMapping("/{botId}/persona/optimize-description")
+    public ResponseEntity<OptimizePersonaDescriptionResponse> optimizePersonaDescription(
+            @PathVariable Long botId,
+            @Valid @RequestBody OptimizePersonaDescriptionRequest req,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.optimizePersonaDescription(botId, req, principal));
+    }
+
+    /**
+     * POST /api/admin/bots/{botId}/persona/generate
+     *
+     * Step 2: takes the final description (raw or optimized), generates full
+     * system instructions, chooses an icon and a color, and saves everything.
+     * Returns the updated bot detail including personaIcon and personaColor.
+     *
+     * Gate: CUSTOM persona + ENTERPRISE plan.
+     */
+    @PostMapping("/{botId}/persona/generate")
+    public ResponseEntity<RegisteredBotDetailDto> generatePersona(
+            @PathVariable Long botId,
+            @Valid @RequestBody GeneratePersonaRequest req,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.generatePersona(botId, req, principal));
+    }
 }
