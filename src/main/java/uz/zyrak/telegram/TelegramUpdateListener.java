@@ -26,6 +26,7 @@ import uz.zyrak.group.GroupAdminSyncService;
 import uz.zyrak.group.GroupService;
 import uz.zyrak.group.repository.GroupTelegramAdminRepository;
 import uz.zyrak.admin.subscription.SubscriptionService;
+import uz.zyrak.service.YouTubeContextExtractor;
 import uz.zyrak.service.*;
 
 import java.time.Instant;
@@ -40,6 +41,7 @@ public class TelegramUpdateListener {
     private final GroupAdminSyncService groupAdminSyncService;
     private final GroupTelegramAdminRepository groupTelegramAdminRepo;
     private final SubscriptionService subscriptionService;
+    private final YouTubeContextExtractor youTubeExtractor;
     private final OwnerIntentClassifier ownerIntentClassifier;
     private final DecisionEngine decisionEngine;
     private final BusinessDecisionEngine businessDecisionEngine;
@@ -65,6 +67,7 @@ public class TelegramUpdateListener {
                                   GroupAdminSyncService groupAdminSyncService,
                                   GroupTelegramAdminRepository groupTelegramAdminRepo,
                                   SubscriptionService subscriptionService,
+                                  YouTubeContextExtractor youTubeExtractor,
                                   OwnerIntentClassifier ownerIntentClassifier,
                                   DecisionEngine decisionEngine,
                                   BusinessDecisionEngine businessDecisionEngine,
@@ -83,6 +86,7 @@ public class TelegramUpdateListener {
         this.groupAdminSyncService = groupAdminSyncService;
         this.groupTelegramAdminRepo = groupTelegramAdminRepo;
         this.subscriptionService = subscriptionService;
+        this.youTubeExtractor = youTubeExtractor;
         this.ownerIntentClassifier = ownerIntentClassifier;
         this.decisionEngine = decisionEngine;
         this.businessDecisionEngine = businessDecisionEngine;
@@ -214,6 +218,18 @@ public class TelegramUpdateListener {
         boolean hasVoice = msg.hasVoice();
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
+
+        // YouTube video context — check before directive/decision engine
+        // Only fires when the user is clearly asking about the video, not just sharing a link
+        if (hasText) {
+            String youtubeUrl = youTubeExtractor.extractIfIntentional(msg);
+            if (youtubeUrl != null) {
+                log.info("[Listener] YouTube intent detected for group={} url={}", chatId, youtubeUrl);
+                botResponseService.handleVideoReply(chatId, msg, sender, youtubeUrl, ctx);
+                touchZyrakActivity(chatId, chatIdStr, userId, sender, username);
+                return;
+            }
+        }
 
         // Directive check — fires for the group owner AND any Telegram admin whose owner has directives enabled
         if (userId != null && isAddressedToBot(msg, ctx)) {
@@ -476,10 +492,10 @@ public class TelegramUpdateListener {
         if (ctx != null && ctx.isWhiteLabel()) return;
 
         Long groupId = update.getChat().getId();
-        if (groupId == null || groupId > 0) return;
+        if (groupId > 0) return;
 
         var user = update.getNewChatMember().getUser();
-        if (user == null || Boolean.TRUE.equals(user.getIsBot())) return;
+        if (user == null || user.getIsBot()) return;
 
         Long telegramUserId = user.getId();
         String newStatus = update.getNewChatMember().getStatus();

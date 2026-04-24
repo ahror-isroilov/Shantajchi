@@ -125,6 +125,11 @@ public class GroupService {
     }
 
     @Transactional(readOnly = true)
+    public Optional<OffsetDateTime> getLastActiveAt(Long groupId) {
+        return groupRepository.findByGroupId(groupId).map(Group::getLastActiveAt);
+    }
+
+    @Transactional(readOnly = true)
     public List<Long> getActiveGroupIds() {
         return groupRepository.findAllByActiveTrue()
                 .stream()

@@ -84,6 +84,38 @@ public class BotResponseService {
                 });
     }
 
+    /**
+     * Called when the user intentionally asked about a YouTube video.
+     * Passes the video URL as a native Gemini video part.
+     */
+    public void handleVideoReply(Long groupId, Message incomingMsg,
+                                 String senderName, String youtubeUrl, BotContext ctx) {
+        String chatId = incomingMsg.getChatId().toString();
+        Long senderId = incomingMsg.getFrom() != null ? incomingMsg.getFrom().getId() : null;
+        String text = incomingMsg.getText();
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
+
+        log.info("[BotResponse] Video reply. chatId={} sender={} url={}", chatId, senderName, youtubeUrl);
+        sendChatAction(chatId, client);
+
+        geminiService.generateReplyWithVideo(groupId, chatId, senderName, senderId, text, youtubeUrl, ctx)
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) return;
+                    sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+                })
+                .exceptionally(ex -> {
+                    log.warn("[BotResponse] generateReplyWithVideo failed for url={}: {}", youtubeUrl, ex.getMessage());
+                    // Fall back to plain reply without video context
+                    geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx)
+                            .thenAccept(reply -> {
+                                if (reply != null && !reply.isBlank())
+                                    sendText(chatId, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+                            });
+                    return null;
+                });
+    }
+
     public void handleDirectReply(Long groupId, Message incomingMsg) {
         handleDirectReply(groupId, incomingMsg, null);
     }
@@ -248,12 +280,24 @@ public class BotResponseService {
                           TelegramClient client, String effectiveBotName) {
         if (text == null || text.isBlank()) return;
         try {
-            SendMessage msg = new SendMessage(chatId, text);
+            SendMessage msg = SendMessage.builder()
+                    .chatId(chatId)
+                    .text(text)
+                    .parseMode("HTML")
+                    .build();
             if (replyToMessageId != null) msg.setReplyToMessageId(replyToMessageId);
             client.execute(msg);
             contextBuffer.push(chatId, effectiveBotName, text, null);
         } catch (Exception e) {
-            log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e.getMessage());
+            log.warn("[BotResponse] sendText with HTML failed, retrying plain. chatId={}: {}", chatId, e.getMessage());
+            try {
+                SendMessage plain = new SendMessage(chatId, text);
+                if (replyToMessageId != null) plain.setReplyToMessageId(replyToMessageId);
+                client.execute(plain);
+                contextBuffer.push(chatId, effectiveBotName, text, null);
+            } catch (Exception e2) {
+                log.error("[BotResponse] sendText failed. chatId={}: {}", chatId, e2.getMessage());
+            }
         }
     }
 

@@ -2,7 +2,12 @@ package uz.zyrak.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
-import com.google.genai.types.*;
+import com.google.genai.types.Content;
+import com.google.genai.types.GenerateContentConfig;
+import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.GoogleSearch;
+import com.google.genai.types.Part;
+import com.google.genai.types.Tool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -45,6 +50,26 @@ public class GeminiService {
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
+                .build());
+        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+    }
+
+    /**
+     * Variant of generateReply that passes a YouTube video URL as a native video part.
+     * Only called when the user has explicitly asked about the video — never blindly.
+     */
+    public CompletableFuture<String> generateReplyWithVideo(Long groupId, String chatId,
+                                                            String senderName, Long senderId,
+                                                            String userMessage, String youtubeUrl,
+                                                            BotContext ctx) {
+        log.info("[Gemini] Reply+video. group={} sender={} url={}", groupId, senderName, youtubeUrl);
+        String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(
+                        Part.fromUri(youtubeUrl, "video/mp4"),
+                        Part.fromText("[" + senderName + "]: " + userMessage)
+                ))
                 .build());
         return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
     }
@@ -98,13 +123,14 @@ public class GeminiService {
         String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
 
         String cutoffTask = """
+                
                 [TASK — what to do right now]
-                This user has been sending off-topic messages repeatedly. You must now politely
-                but firmly let them know that you only help with business-related matters, and
-                that you will NOT respond to their messages for the next 15 minutes.
-                Address them by their first name once.
-                If the business has an escalation contact, mention it as the place for non-business
-                matters. Keep it short (1-2 sentences), polite, in your configured voice.
+                This user has been sending off-topic messages repeatedly. You must now politely \
+                but firmly let them know that you only help with business-related matters, and \
+                that you will NOT respond to their messages for the next 15 minutes. \
+                Address them by their first name once. \
+                If the business has an escalation contact, mention it as the place for non-business \
+                matters. Keep it short (1-2 sentences), polite, in your configured voice. \
                 Do NOT include any date, time, or apology. Do NOT argue with them.
                 [END TASK]""";
 
