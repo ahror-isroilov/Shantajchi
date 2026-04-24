@@ -14,6 +14,7 @@ import uz.zyrak.admin.subscription.SubscriptionService;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -33,16 +34,31 @@ public class AdminBotService {
 
     @Transactional(readOnly = true)
     public List<RegisteredBotDto> listBots(AdminUserDetails principal, boolean includeInactive) {
-        List<RegisteredBot> bots;
-        if (includeInactive) {
-            bots = principal.isSuperAdmin()
+        if (principal.isSuperAdmin()) {
+            List<RegisteredBot> bots = includeInactive
                     ? registry.listAllBotsAll()
-                    : registry.listBotsForOwnerAll(principal.getOwnerId());
-        } else {
-            bots = principal.isSuperAdmin()
-                    ? registry.listAllBots()
-                    : registry.listBotsForOwner(principal.getOwnerId());
+                    : registry.listAllBots();
+            return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());
         }
+
+        // Bots the principal owns directly
+        List<RegisteredBot> bots = new java.util.ArrayList<>(includeInactive
+                ? registry.listBotsForOwnerAll(principal.getOwnerId())
+                : registry.listBotsForOwner(principal.getOwnerId()));
+
+        // Bots accessible because the principal is a Telegram admin of the assigned group
+        if (principal.getTelegramId() != null) {
+            List<RegisteredBot> adminBots =
+                    botRepo.findByGroupAdminTelegramUserId(principal.getTelegramId());
+            Set<Long> seen = bots.stream()
+                    .map(RegisteredBot::getId)
+                    .collect(java.util.stream.Collectors.toSet());
+            adminBots.stream()
+                    .filter(b -> !seen.contains(b.getId()))
+                    .filter(b -> includeInactive || b.isActive())
+                    .forEach(bots::add);
+        }
+
         return bots.stream().map(this::toSummaryDto).collect(Collectors.toList());
     }
 
@@ -380,24 +396,34 @@ public class AdminBotService {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
         if (!bot.isActive()) throw new NoSuchElementException("Bot not found: " + botId);
-        if (!principal.isSuperAdmin() && !principal.getOwnerId().equals(bot.getOwnerId())) {
-            throw new AccessDeniedException("You do not own this bot.");
+        if (principal.isSuperAdmin()) return bot;
+        if (principal.getOwnerId() != null && principal.getOwnerId().equals(bot.getOwnerId())) return bot;
+        if (principal.getTelegramId() != null && bot.getGroupId() != null
+                && botRepo.existsByIdAndGroupAdminTelegramUserId(botId, principal.getTelegramId())) {
+            return bot;
         }
-        return bot;
+        throw new AccessDeniedException("You do not have access to this bot.");
     }
 
     private RegisteredBot requireAnyBot(Long botId, AdminUserDetails principal) {
         RegisteredBot bot = botRepo.findById(botId)
                 .orElseThrow(() -> new NoSuchElementException("Bot not found: " + botId));
-        if (!principal.isSuperAdmin() && !principal.getOwnerId().equals(bot.getOwnerId())) {
-            throw new AccessDeniedException("You do not own this bot.");
+        if (principal.isSuperAdmin()) return bot;
+        if (principal.getOwnerId() != null && principal.getOwnerId().equals(bot.getOwnerId())) return bot;
+        if (principal.getTelegramId() != null && bot.getGroupId() != null
+                && botRepo.existsByIdAndGroupAdminTelegramUserId(botId, principal.getTelegramId())) {
+            return bot;
         }
-        return bot;
+        throw new AccessDeniedException("You do not have access to this bot.");
     }
 
     private Long resolveOwnerId(Long botId, AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
             return botRepo.findById(botId).map(RegisteredBot::getOwnerId).orElse(null);
+        }
+        RegisteredBot bot = botRepo.findById(botId).orElse(null);
+        if (bot != null && !bot.getOwnerId().equals(principal.getOwnerId())) {
+            return bot.getOwnerId();
         }
         return principal.getOwnerId();
     }
@@ -405,6 +431,10 @@ public class AdminBotService {
     private Long resolveOwnerIdAny(Long botId, AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
             return botRepo.findById(botId).map(RegisteredBot::getOwnerId).orElse(null);
+        }
+        RegisteredBot bot = botRepo.findById(botId).orElse(null);
+        if (bot != null && !bot.getOwnerId().equals(principal.getOwnerId())) {
+            return bot.getOwnerId();
         }
         return principal.getOwnerId();
     }

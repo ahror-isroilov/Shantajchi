@@ -43,6 +43,29 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
 
     Optional<RegisteredBot> findByIdAndOwnerId(Long id, Long ownerId);
 
+    @Query("""
+            SELECT b FROM RegisteredBot b
+            WHERE b.active = true
+              AND b.groupId IN (
+                  SELECT a.id.groupId FROM GroupTelegramAdmin a
+                  WHERE a.id.telegramUserId = :telegramUserId
+              )
+            """)
+    List<RegisteredBot> findByGroupAdminTelegramUserId(@Param("telegramUserId") Long telegramUserId);
+
+    @Query("""
+            SELECT COUNT(b) > 0 FROM RegisteredBot b
+            WHERE b.id = :botId
+              AND b.active = true
+              AND b.groupId IN (
+                  SELECT a.id.groupId FROM GroupTelegramAdmin a
+                  WHERE a.id.telegramUserId = :telegramUserId
+              )
+            """)
+    boolean existsByIdAndGroupAdminTelegramUserId(
+            @Param("botId") Long botId,
+            @Param("telegramUserId") Long telegramUserId);
+
     @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true", nativeQuery = true)
     long countAllActive();
 
