@@ -94,6 +94,14 @@ public class AdminBotController {
         return ResponseEntity.ok(botService.updatePersonaConfig(botId, request, principal));
     }
 
+    @PutMapping("/{botId}/persona")
+    public ResponseEntity<RegisteredBotDetailDto> updatePersona(
+            @PathVariable Long botId,
+            @RequestBody UpdatePersonaConfigRequest request,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(botService.updatePersonaConfig(botId, request, principal));
+    }
+
     @GetMapping("/styles")
     public ResponseEntity<List<StyleOptionDto>> getStyleOptions(
             @RequestParam PersonaTemplate personaTemplate) {

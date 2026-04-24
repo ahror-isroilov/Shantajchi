@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos.*;
 import uz.zyrak.admin.subscription.PlanEnforcer;
+import uz.zyrak.admin.subscription.PlanLimitException;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
 
@@ -144,8 +145,22 @@ public class AdminBotService {
                                                       UpdatePersonaConfigRequest req,
                                                       AdminUserDetails principal) {
         RegisteredBot bot = requireAccessibleBot(botId, principal);
-        if (!principal.isSuperAdmin() && bot.getPersonaTemplate() != PersonaTemplate.ZYRAK) {
-            planEnforcer.requirePersonaTypes(principal);
+        if (!principal.isSuperAdmin()) {
+            // Resolve the effective plan from the bot's actual owner — a group admin
+            // should be gated by the bot owner's plan, not their own.
+            Long effectiveOwnerId = bot.getOwnerId();
+            SubscriptionPlan effectivePlan = subscriptionService.getActivePlan(effectiveOwnerId);
+            if (bot.getPersonaTemplate() == PersonaTemplate.CUSTOM) {
+                if (!effectivePlan.canUseCustomPersona()) {
+                    throw new PlanLimitException(
+                            "CUSTOM_PERSONA", effectivePlan, SubscriptionPlan.ENTERPRISE);
+                }
+            } else if (bot.getPersonaTemplate() != PersonaTemplate.ZYRAK) {
+                if (!effectivePlan.canUsePersonaTypes()) {
+                    throw new PlanLimitException(
+                            "PERSONA_TYPES", effectivePlan, SubscriptionPlan.BUSINESS);
+                }
+            }
         }
         Long ownerId = resolveOwnerId(botId, principal);
         RegisteredBot updated = knowledgeService.updatePersonaConfig(
