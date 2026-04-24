@@ -66,6 +66,9 @@ public interface RegisteredBotRepository extends JpaRepository<RegisteredBot, Lo
             @Param("botId") Long botId,
             @Param("telegramUserId") Long telegramUserId);
 
+    @Query("SELECT b.groupId FROM RegisteredBot b WHERE b.chitChatMode = true AND b.active = true AND b.groupId IS NOT NULL")
+    List<Long> findActiveChitChatGroupIds();
+
     @Query(value = "SELECT COUNT(*) FROM registered_bots WHERE active = true", nativeQuery = true)
     long countAllActive();
 

@@ -33,10 +33,11 @@ public class PersonaGenerationService {
 
     private static final String GENERATE_SYSTEM = """
             You are an expert AI persona designer for Telegram bots.
-            Given a persona description, you will produce two things:
+            Given a persona description, you will produce three things:
             
             1. Complete structured system instructions for the bot
             2. A visual identity: one emoji and one hex color that match the persona's tone and theme
+            3. A mode classification: whether this persona is a chit-chat bot or a business assistant
             
             SYSTEM INSTRUCTIONS FORMAT — follow this structure exactly:
             
@@ -66,11 +67,23 @@ public class PersonaGenerationService {
               Luxury/premium: deep navy, gold (#1D3557, #E9C46A).
               Choose based on the persona's mood and domain, not randomly.
             
+            MODE CLASSIFICATION — chitChatMode:
+            Set to true if the persona is primarily social, conversational, or entertainment-focused:
+            - A friend-like personality that chit-chats, jokes, roasts, or hangs out with group members
+            - A mascot or character bot with no specific business purpose
+            - A fun, reactive personality that exists to entertain rather than assist customers
+            Set to false if the persona is primarily business or task-oriented:
+            - A customer support or sales assistant for a specific business
+            - A help desk, FAQ bot, or information provider
+            - Any persona whose main job is answering customer questions or handling requests
+            When in doubt, lean toward false (business mode is the safer default for white-label bots).
+            
             Return a JSON object with exactly these fields:
             {
               "systemInstructions": "<the full system instructions text>",
               "icon": "<single emoji>",
-              "color": "<#RRGGBB hex>"
+              "color": "<#RRGGBB hex>",
+              "chitChatMode": <true or false>
             }
             """;
 
@@ -147,9 +160,10 @@ public class PersonaGenerationService {
                         .properties(Map.of(
                                 "systemInstructions", Schema.builder().type("string").build(),
                                 "icon",               Schema.builder().type("string").build(),
-                                "color",              Schema.builder().type("string").build()
+                                "color",              Schema.builder().type("string").build(),
+                                "chitChatMode",       Schema.builder().type("boolean").build()
                         ))
-                        .required(List.of("systemInstructions", "icon", "color"))
+                        .required(List.of("systemInstructions", "icon", "color", "chitChatMode"))
                         .build())
                 .temperature(0.8f)
                 .build();
@@ -167,6 +181,7 @@ public class PersonaGenerationService {
             String systemInstructions = json.path("systemInstructions").asText("");
             String icon              = json.path("icon").asText("🤖");
             String color             = json.path("color").asText("#6C63FF");
+            boolean chitChatMode     = json.path("chitChatMode").asBoolean(false);
 
             if (systemInstructions.isBlank()) {
                 throw new IllegalStateException("Gemini returned blank system instructions");
@@ -178,10 +193,10 @@ public class PersonaGenerationService {
             // Validate color is #RRGGBB
             if (!color.matches("#[0-9A-Fa-f]{6}")) color = "#6C63FF";
 
-            log.info("[PersonaGen] Generated persona for bot='{}': icon={} color={} instructions={}chars",
-                    name, icon, color, systemInstructions.length());
+            log.info("[PersonaGen] Generated persona for bot='{}': icon={} color={} chitChatMode={} instructions={}chars",
+                    name, icon, color, chitChatMode, systemInstructions.length());
 
-            return new GenerationResult(systemInstructions, icon, color);
+            return new GenerationResult(systemInstructions, icon, color, chitChatMode);
 
         } catch (Exception e) {
             if (isRateLimit(e)) keyPool.reportRateLimit(client);
@@ -199,6 +214,7 @@ public class PersonaGenerationService {
     public record GenerationResult(
             String systemInstructions,
             String icon,
-            String color
+            String color,
+            boolean chitChatMode
     ) {}
 }

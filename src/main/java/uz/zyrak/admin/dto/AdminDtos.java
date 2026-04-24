@@ -199,6 +199,8 @@ public final class AdminDtos {
             String personaDescription,
             String personaIcon,
             String personaColor,
+            boolean chitChatMode,
+            int responseRate,
             boolean active,
             Long groupId,
             String groupTitle,
@@ -243,7 +245,9 @@ public final class AdminDtos {
             String businessName,
             String businessDescription,
             String escalationContact,
-            String customInstructions
+            String customInstructions,
+            Boolean chitChatMode,
+            Integer responseRate
     ) {
     }
 

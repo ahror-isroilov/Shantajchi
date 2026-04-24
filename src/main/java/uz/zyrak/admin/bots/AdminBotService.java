@@ -142,6 +142,19 @@ public class AdminBotService {
                 req.communicationStyle(),
                 req.businessName(), req.businessDescription(),
                 req.escalationContact(), req.customInstructions());
+
+        // chitChatMode and responseRate are only relevant for CUSTOM persona
+        if (updated.getPersonaTemplate() == PersonaTemplate.CUSTOM) {
+            if (req.chitChatMode() != null) {
+                updated.setChitChatMode(req.chitChatMode());
+            }
+            if (req.responseRate() != null) {
+                int rate = Math.clamp(req.responseRate(), 0, 100);
+                updated.setResponseRate((short) rate);
+            }
+            botRepo.save(updated);
+        }
+
         return toDetailDto(updated);
     }
 
@@ -325,6 +338,8 @@ public class AdminBotService {
                 bot.getPersonaDescription(),
                 bot.getPersonaIcon(),
                 bot.getPersonaColor(),
+                bot.isChitChatMode(),
+                bot.getResponseRate(),
                 bot.isActive(),
                 bot.getGroupId(),
                 bot.getGroupTitle(),
@@ -365,10 +380,11 @@ public class AdminBotService {
         bot.setPersonality(result.systemInstructions());
         bot.setPersonaIcon(result.icon());
         bot.setPersonaColor(result.color());
+        bot.setChitChatMode(result.chitChatMode());
         botRepo.save(bot);
 
-        log.info("[AdminBot] Custom persona generated for bot={} icon={} color={}",
-                botId, result.icon(), result.color());
+        log.info("[AdminBot] Custom persona generated for bot={} icon={} color={} chitChatMode={}",
+                botId, result.icon(), result.color(), result.chitChatMode());
         return toDetailDto(bot);
     }
 
@@ -421,6 +437,7 @@ public class AdminBotService {
         if (principal.isSuperAdmin()) {
             return botRepo.findById(botId).map(RegisteredBot::getOwnerId).orElse(null);
         }
+        // Group admins operate under the bot owner's plan — return the bot's actual ownerId
         RegisteredBot bot = botRepo.findById(botId).orElse(null);
         if (bot != null && !bot.getOwnerId().equals(principal.getOwnerId())) {
             return bot.getOwnerId();

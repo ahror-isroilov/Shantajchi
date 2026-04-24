@@ -63,6 +63,12 @@ public class RegisteredBot {
     @Column(name = "persona_color", length = 7)
     private String personaColor;
 
+    @Column(name = "chit_chat_mode", nullable = false)
+    private boolean chitChatMode = false;
+
+    @Column(name = "response_rate", nullable = false)
+    private short responseRate = 50;
+
     @Column(name = "group_id")
     private Long groupId;
 

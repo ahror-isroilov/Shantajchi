@@ -212,13 +212,16 @@ public class BotRegistryService {
 
         TelegramClient botClient = clientCache.get(botId);
 
+        // Verify the group belongs to the same owner as the bot.
+        // Resolve group creator via getChatAdministrators using the bot's own client.
+        // If the creator Telegram ID doesn't match bot.ownerId, this is a stranger's group — leave.
         Long groupCreatorId = resolveGroupCreator(botClient, groupId);
         if (groupCreatorId != null && !groupCreatorId.equals(bot.getOwnerId())) {
             log.warn("[BotRegistry] Bot={} added to group={} owned by creatorId={} but bot.ownerId={}. Leaving.",
                     botId, groupId, groupCreatorId, bot.getOwnerId());
             leaveGroup(botClient, groupId, bot.getBotUsername());
             sendDm(bot.getOwnerId(),
-                    "⚠️ *Bot removed from unauthorized group*\n\n"
+                    "\u26a0\ufe0f *Bot removed from unauthorized group*\n\n"
                             + "@" + bot.getBotUsername() + " was added to *" + groupTitle + "* "
                             + "but that group does not belong to your account.\n"
                             + "The bot has left automatically. Add it only to your own groups.");
@@ -231,7 +234,7 @@ public class BotRegistryService {
                     botId, bot.getGroupId(), groupId);
             leaveGroup(botClient, groupId, bot.getBotUsername());
             sendDm(bot.getOwnerId(),
-                    "⚠️ *Bot already assigned to another group*\n\n"
+                    "\u26a0\ufe0f *Bot already assigned to another group*\n\n"
                             + "@" + bot.getBotUsername() + " is already active in *"
                             + (bot.getGroupTitle() != null ? bot.getGroupTitle() : String.valueOf(bot.getGroupId()))
                             + "*.\nThe bot has left *" + groupTitle + "* automatically.\n"
@@ -448,6 +451,8 @@ public class BotRegistryService {
                 bot.getPersonaTemplate(),
                 bot.getCommunicationStyle(),
                 bot.getPersonality(),
+                bot.isChitChatMode(),
+                bot.getResponseRate(),
                 getClient(bot.getId())
         );
     }

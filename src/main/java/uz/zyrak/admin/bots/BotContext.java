@@ -24,14 +24,26 @@ public record BotContext(
         PersonaTemplate personaTemplate,
         CommunicationStyle communicationStyle,
         String          personalityOverride,
+        boolean         chitChatMode,
+        int           responseRate,
         TelegramClient  client
 ) {
     public boolean isWhiteLabel() {
         return registeredBotId != null;
     }
 
+    /**
+     * Returns true when the bot should use the business flow:
+     * classifier-based intent detection, reply only on relevant messages.
+     *
+     * Returns false (Zyrak-like flow) when:
+     * - This is the main Zyrak bot (no registeredBotId)
+     * - This is a CUSTOM persona in chit-chat mode
+     */
     public boolean isBusinessPersona() {
-        return personaTemplate != null && personaTemplate != PersonaTemplate.ZYRAK;
+        return personaTemplate != null
+                && personaTemplate != PersonaTemplate.ZYRAK
+                && !chitChatMode;
     }
 
     public String effectiveName() {

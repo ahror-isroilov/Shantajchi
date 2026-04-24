@@ -4,11 +4,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import uz.zyrak.group.Group;
+import uz.zyrak.admin.bots.RegisteredBotRepository;
 import uz.zyrak.group.GroupService;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -25,13 +28,26 @@ public class MoodDriftScheduler {
 
     private final GroupService groupService;
     private final BotMoodService botMoodService;
+    private final RegisteredBotRepository botRepo;
 
     @Scheduled(fixedDelay = 4 * 60 * 60 * 1_000L)
     public void driftIdleGroupMoods() {
-        List<Long> activeGroupIds = groupService.getActiveGroupIds();
         OffsetDateTime now = OffsetDateTime.now();
 
-        for (Long groupId : activeGroupIds) {
+        // Collect all group IDs that should have mood drift:
+        // 1. Active Zyrak groups
+        // 2. Active chit-chat custom bot groups (deduplicated)
+        Set<Long> seen = new HashSet<>();
+        List<Long> allGroupIds = new ArrayList<>();
+
+        groupService.getActiveGroupIds().forEach(id -> {
+            if (seen.add(id)) allGroupIds.add(id);
+        });
+        botRepo.findActiveChitChatGroupIds().forEach(id -> {
+            if (seen.add(id)) allGroupIds.add(id);
+        });
+
+        for (Long groupId : allGroupIds) {
             try {
                 groupService.getLastActiveAt(groupId).ifPresent(lastActive -> {
                     long idleHours = java.time.Duration.between(lastActive, now).toHours();

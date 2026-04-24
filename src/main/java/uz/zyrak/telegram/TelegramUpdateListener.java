@@ -105,7 +105,7 @@ public class TelegramUpdateListener {
 
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
-                null, PersonaTemplate.ZYRAK, null, null, mainTelegramClient);
+                null, PersonaTemplate.ZYRAK, null, null,false,50, mainTelegramClient);
         onUpdate(update, ctx);
     }
 
@@ -141,7 +141,12 @@ public class TelegramUpdateListener {
         }
 
         if (ctx.isWhiteLabel()) {
-            onWhiteLabelMessage(msg, ctx);
+            if (ctx.isBusinessPersona()) {
+                onWhiteLabelMessage(msg, ctx);
+            } else {
+                // Chit-chat custom persona — behaves like Zyrak using the bot's own client
+                onZyrakMessage(msg, ctx);
+            }
         } else {
             onZyrakMessage(msg, ctx);
         }
@@ -492,10 +497,10 @@ public class TelegramUpdateListener {
         if (ctx != null && ctx.isWhiteLabel()) return;
 
         Long groupId = update.getChat().getId();
-        if (groupId > 0) return;
+        if (groupId == null || groupId > 0) return;
 
         var user = update.getNewChatMember().getUser();
-        if (user == null || user.getIsBot()) return;
+        if (user == null || Boolean.TRUE.equals(user.getIsBot())) return;
 
         Long telegramUserId = user.getId();
         String newStatus = update.getNewChatMember().getStatus();
