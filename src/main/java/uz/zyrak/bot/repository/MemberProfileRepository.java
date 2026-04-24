@@ -38,7 +38,7 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
             INSERT INTO member_profiles (group_id, user_id, name, username, traits,
                 bot_attitude, speech_style, catchphrases, joke_patterns, last_updated)
             VALUES (:groupId, :userId, :name, :username, :traits,
-                :botAttitude, :speechStyle, :catchphrases, :jokePatterns, :lastUpdated)
+                COALESCE(:botAttitude, 'neutral'), :speechStyle, :catchphrases, :jokePatterns, :lastUpdated)
             ON CONFLICT (group_id, user_id) DO UPDATE SET
                 name         = COALESCE(NULLIF(EXCLUDED.name, ''), member_profiles.name),
                 username     = COALESCE(NULLIF(EXCLUDED.username, ''), member_profiles.username),
