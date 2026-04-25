@@ -6,11 +6,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserDetails;
+import uz.zyrak.admin.dto.AdminDtos;
 import uz.zyrak.admin.dto.AdminDtos.*;
 import uz.zyrak.admin.subscription.PlanEnforcer;
 import uz.zyrak.admin.subscription.PlanLimitException;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
+import uz.zyrak.gemini.TokenUsageTracker;
 
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,7 @@ public class AdminBotService {
     private final PlanEnforcer planEnforcer;
     private final SubscriptionService subscriptionService;
     private final PersonaGenerationService personaGenerationService;
+    private final TokenUsageTracker tokenUsageTracker;
 
     // List
 
@@ -337,6 +340,8 @@ public class AdminBotService {
     }
 
     private RegisteredBotDto toSummaryDto(RegisteredBot bot) {
+        AdminDtos.TokenUsageDto tokenUsage = buildBotTokenUsage(bot);
+        if (tokenUsage == null) tokenUsage = AdminDtos.TokenUsageDto.empty(SubscriptionPlan.FREE.dailyTokenBudget());
         return new RegisteredBotDto(
                 bot.getId(),
                 bot.getBotUsername(),
@@ -347,7 +352,26 @@ public class AdminBotService {
                 bot.getGroupTitle(),
                 bot.getOnboardingStatus(),
                 bot.getRegisteredAt()
-        );
+        ).withTokenUsage(tokenUsage);
+    }
+
+    private AdminDtos.TokenUsageDto buildBotTokenUsage(RegisteredBot bot) {
+        try {
+            if (bot.getOwnerId() == null) {
+                log.debug("[AdminBot] Bot {} has null ownerId, returning empty token usage", bot.getId());
+                return AdminDtos.TokenUsageDto.empty(SubscriptionPlan.FREE.dailyTokenBudget());
+            }
+            SubscriptionPlan plan = subscriptionService.getActivePlan(bot.getOwnerId());
+            long budget = plan.dailyTokenBudget();
+            long used = tokenUsageTracker.getBotTokensUsed(bot.getId());
+            boolean inCooldown = tokenUsageTracker.isBotInCooldown(bot.getId());
+            long cooldownMs = tokenUsageTracker.getBotCooldownRemainingMs(bot.getId());
+            double pct = budget > 0 ? Math.round((used * 100.0 / budget) * 10.0) / 10.0 : 0.0;
+            return new AdminDtos.TokenUsageDto(used, budget, pct, inCooldown, cooldownMs);
+        } catch (Exception e) {
+            log.warn("[AdminBot] buildBotTokenUsage failed for bot={}: {}", bot.getId(), e.getMessage());
+            return AdminDtos.TokenUsageDto.empty(SubscriptionPlan.FREE.dailyTokenBudget());
+        }
     }
 
     private RegisteredBotDetailDto toDetailDto(RegisteredBot bot) {
