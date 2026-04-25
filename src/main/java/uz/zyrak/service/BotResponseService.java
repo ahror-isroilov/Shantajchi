@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.BotContext;
 import uz.zyrak.admin.bots.BotInteractionClassifier;
+import uz.zyrak.gemini.TokenBudgetExceededException;
 import uz.zyrak.media.MediaDecision;
 import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
@@ -79,6 +80,12 @@ public class BotResponseService {
                     });
                 })
                 .exceptionally(ex -> {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    if (cause instanceof TokenBudgetExceededException tbe) {
+                        log.warn("[BotResponse] Token budget exceeded for {}={}, skipping direct reply.",
+                                tbe.getScopeType(), tbe.getScopeId());
+                        return null;
+                    }
                     log.error("[BotResponse] generateReply failed. chatId={}: {}", chatId, ex.getMessage());
                     return null;
                 });
@@ -242,6 +249,12 @@ public class BotResponseService {
                     }
                 })
                 .exceptionally(ex -> {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    if (cause instanceof TokenBudgetExceededException tbe) {
+                        log.warn("[BotResponse] Token budget exceeded for {}={}, skipping reply.",
+                                tbe.getScopeType(), tbe.getScopeId());
+                        return null;
+                    }
                     log.error("[BotResponse] generateAndSend failed. chatId={}: {}", chatId, ex.getMessage());
                     if (decision.hasMedia()) sendMedia(chatId, decision, client);
                     return null;

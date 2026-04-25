@@ -7,10 +7,13 @@ import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserRepository;
 import uz.zyrak.admin.bots.BotInteractionRepository;
 import uz.zyrak.admin.bots.RegisteredBotRepository;
+import uz.zyrak.admin.dto.AdminDtos.KeyStatDto;
 import uz.zyrak.admin.dto.AdminDtos.PlatformSummaryDto;
 import uz.zyrak.admin.dto.AdminDtos.TopOwnerDto;
 import uz.zyrak.admin.subscription.SubscriptionRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
+import uz.zyrak.gemini.GeminiKeyPool;
+import uz.zyrak.gemini.TokenUsageTracker;
 import uz.zyrak.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
@@ -29,6 +32,8 @@ public class PlatformAnalyticsService {
     private final RegisteredBotRepository botRepo;
     private final BotInteractionRepository interactionRepo;
     private final MemberProfileRepository memberProfileRepo;
+    private final GeminiKeyPool geminiKeyPool;
+    private final TokenUsageTracker tokenUsageTracker;
 
     @Transactional(readOnly = true)
     public PlatformSummaryDto getSummary() {
@@ -82,6 +87,14 @@ public class PlatformAnalyticsService {
         // Top owners
         List<TopOwnerDto> topOwners = buildTopOwners();
 
+        // Gemini key pool live status
+        List<KeyStatDto> geminiKeys = geminiKeyPool.getKeyStatuses(tokenUsageTracker).stream()
+                .map(s -> new KeyStatDto(
+                        s.keyHash(), s.rpm(), s.rpmLimit(), s.inFlight(),
+                        s.backingOff(), s.backOffRemainingMs(),
+                        s.promptTokens24h(), s.outputTokens24h()))
+                .toList();
+
         return new PlatformSummaryDto(
                 totalOwners, newOwnersLast7d, newOwnersLast30d,
                 telegramLoginCount, classicLoginCount,
@@ -90,7 +103,7 @@ public class PlatformAnalyticsService {
                 planDistribution, expiringNext7d,
                 totalRegisteredBots, assignedBots, healthyBots, warningBots, blockedBots, botsAddedLast7d,
                 totalInteractions7d, answeredRatePct7d, handoffRatePct7d, intentDistribution7d,
-                topOwners
+                topOwners, geminiKeys
         );
     }
 

@@ -15,17 +15,18 @@ import uz.zyrak.admin.dto.GroupSummaryDto;
 import uz.zyrak.admin.subscription.PlanEnforcer;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
-import uz.zyrak.group.GroupService;
-import uz.zyrak.group.repository.GroupTelegramAdminRepository;
 import uz.zyrak.bot.BotMood;
 import uz.zyrak.bot.MemberProfile;
 import uz.zyrak.bot.repository.BotMoodRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.OwnerDirectiveRepository;
+import uz.zyrak.gemini.TokenUsageTracker;
 import uz.zyrak.group.Group;
 import uz.zyrak.group.GroupConfig;
+import uz.zyrak.group.GroupService;
 import uz.zyrak.group.repository.GroupConfigRepository;
 import uz.zyrak.group.repository.GroupRepository;
+import uz.zyrak.group.repository.GroupTelegramAdminRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -46,6 +47,7 @@ public class AdminGroupService {
     private final PlanEnforcer planEnforcer;
     private final GroupTelegramAdminRepository groupTelegramAdminRepo;
     private final SubscriptionService subscriptionService;
+    private final TokenUsageTracker tokenUsageTracker;
 
     @Transactional(readOnly = true)
     public Page<GroupSummaryDto> listGroups(AdminUserDetails principal, Integer page, Integer size) {
@@ -68,16 +70,17 @@ public class AdminGroupService {
         }
 
         return dtoPage.map(dto -> {
+            GroupSummaryDto enriched = dto;
             if (dto.currentMood() == null) {
                 BotMood defaultMood = defaultMood(dto.groupId());
-                return new GroupSummaryDto(
+                enriched = new GroupSummaryDto(
                         dto.groupId(), dto.title(), dto.active(), dto.memberCount(),
                         defaultMood.getMood(), defaultMood.getEnergy(),
                         dto.activeDirectives(), dto.lastActiveAt(),
                         dto.onboardingStatus(), dto.onboardingNotes(), dto.lastVerifiedAt()
                 );
             }
-            return dto;
+            return enriched.withTokenUsage(buildGroupTokenUsage(enriched.groupId(), principal));
         });
     }
 
@@ -264,6 +267,21 @@ public class AdminGroupService {
                         a.getSyncedAt()
                 ))
                 .collect(Collectors.toList());
+    }
+
+    private AdminDtos.TokenUsageDto buildGroupTokenUsage(Long groupId, AdminUserDetails principal) {
+        try {
+            SubscriptionPlan plan = resolveEffectivePlan(principal,
+                    groupRepository.findByGroupId(groupId).orElse(null));
+            long budget = plan.dailyTokenBudget();
+            long used = tokenUsageTracker.getGroupTokensUsed(groupId);
+            boolean inCooldown = tokenUsageTracker.isGroupInCooldown(groupId);
+            long cooldownMs = tokenUsageTracker.getGroupCooldownRemainingMs(groupId);
+            double pct = budget > 0 ? Math.round((used * 100.0 / budget) * 10.0) / 10.0 : 0.0;
+            return new AdminDtos.TokenUsageDto(used, budget, pct, inCooldown, cooldownMs);
+        } catch (Exception e) {
+            return AdminDtos.TokenUsageDto.empty(SubscriptionPlan.FREE.dailyTokenBudget());
+        }
     }
 
     private void assertAccess(AdminUserDetails principal, Group group) {

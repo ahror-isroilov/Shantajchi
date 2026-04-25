@@ -33,6 +33,15 @@ public enum SubscriptionPlan {
     public boolean canUseKnowledgeBase() { return this == BUSINESS || this == ENTERPRISE; }
     public boolean canUseCustomPrompt()  { return this != FREE; }
 
+    public long dailyTokenBudget() {
+        return switch (this) {
+            case FREE       ->    50_000L;
+            case PRO        ->   200_000L;
+            case BUSINESS   -> 1_000_000L;
+            case ENTERPRISE -> 5_000_000L;
+        };
+    }
+
     public boolean satisfies(SubscriptionPlan required) {
         return this.ordinal() >= required.ordinal();
     }

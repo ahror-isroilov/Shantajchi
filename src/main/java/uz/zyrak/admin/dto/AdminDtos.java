@@ -27,18 +27,27 @@ public final class AdminDtos {
     ) {
     }
 
-    public record GroupSummaryDto(
-            Long groupId,
-            String title,
-            boolean active,
-            int memberCount,
-            String currentMood,
-            int energy,
-            int activeDirectives,
-            OffsetDateTime lastActiveAt,
-            String onboardingStatus,
-            String onboardingNotes,
-            OffsetDateTime lastVerifiedAt
+    public record TokenUsageDto(
+            long tokensUsed24h,
+            long tokenBudget24h,
+            double usagePct,
+            boolean inCooldown,
+            long cooldownRemainingMs
+    ) {
+        public static TokenUsageDto empty(long budget) {
+            return new TokenUsageDto(0, budget, 0.0, false, 0);
+        }
+    }
+
+    public record KeyStatDto(
+            String keyHash,
+            long rpm,
+            int rpmLimit,
+            int inFlight,
+            boolean backingOff,
+            long backOffRemainingMs,
+            long promptTokens24h,
+            long outputTokens24h
     ) {
     }
 
@@ -182,8 +191,21 @@ public final class AdminDtos {
             Long groupId,
             String groupTitle,
             String onboardingStatus,
-            OffsetDateTime registeredAt
+            OffsetDateTime registeredAt,
+            TokenUsageDto tokenUsage
     ) {
+        public RegisteredBotDto(Long id, String botUsername, String botName,
+                                PersonaTemplate personaTemplate, boolean active,
+                                Long groupId, String groupTitle, String onboardingStatus,
+                                OffsetDateTime registeredAt) {
+            this(id, botUsername, botName, personaTemplate, active,
+                    groupId, groupTitle, onboardingStatus, registeredAt, null);
+        }
+
+        public RegisteredBotDto withTokenUsage(TokenUsageDto usage) {
+            return new RegisteredBotDto(id, botUsername, botName, personaTemplate, active,
+                    groupId, groupTitle, onboardingStatus, registeredAt, usage);
+        }
     }
 
     public record RegisteredBotDetailDto(
@@ -516,7 +538,10 @@ public final class AdminDtos {
             Map<String, Long> intentDistribution7d,
 
             // Top 5 most recently active owners
-            List<TopOwnerDto> topOwners
+            List<TopOwnerDto> topOwners,
+
+            // Live Gemini key pool status
+            List<KeyStatDto> geminiKeys
     ) {
     }
 }

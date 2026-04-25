@@ -5,6 +5,7 @@ import com.google.genai.Client;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
+import com.google.genai.types.GenerateContentResponseUsageMetadata;
 import com.google.genai.types.GoogleSearch;
 import com.google.genai.types.Part;
 import com.google.genai.types.Tool;
@@ -12,8 +13,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import uz.zyrak.admin.bots.BotContext;
+import uz.zyrak.admin.subscription.SubscriptionPlan;
+import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.bot.service.ContextAssemblyService;
 import uz.zyrak.gemini.GeminiKeyPool;
+import uz.zyrak.gemini.TokenBudgetExceededException;
+import uz.zyrak.gemini.TokenUsageTracker;
 import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
@@ -28,16 +33,22 @@ public class GeminiService {
 
     private final GeminiKeyPool keyPool;
     private final ContextAssemblyService contextAssembly;
+    private final TokenUsageTracker tokenUsageTracker;
+    private final SubscriptionService subscriptionService;
     private final String modelId;
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public GeminiService(
             GeminiKeyPool keyPool,
             ContextAssemblyService contextAssembly,
+            TokenUsageTracker tokenUsageTracker,
+            SubscriptionService subscriptionService,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.keyPool = keyPool;
         this.contextAssembly = contextAssembly;
+        this.tokenUsageTracker = tokenUsageTracker;
+        this.subscriptionService = subscriptionService;
         this.modelId = modelId;
         log.info("[Gemini] Service initialised with model={} keyCount={}", modelId, keyPool.size());
     }
@@ -46,23 +57,24 @@ public class GeminiService {
                                                    String senderName, Long senderId,
                                                    String userMessage, BotContext ctx) {
         log.info("[Gemini] Reply. group={} sender={} user_id={}", groupId, senderName, senderId);
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        checkCooldown(groupId, botId);
         String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
                 .build());
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(systemPrompt), groupId, botId, ctx), executor);
     }
 
-    /**
-     * Variant of generateReply that passes a YouTube video URL as a native video part.
-     * Only called when the user has explicitly asked about the video — never blindly.
-     */
     public CompletableFuture<String> generateReplyWithVideo(Long groupId, String chatId,
                                                             String senderName, Long senderId,
                                                             String userMessage, String youtubeUrl,
                                                             BotContext ctx) {
         log.info("[Gemini] Reply+video. group={} sender={} url={}", groupId, senderName, youtubeUrl);
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        checkCooldown(groupId, botId);
         String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
@@ -71,7 +83,8 @@ public class GeminiService {
                         Part.fromText("[" + senderName + "]: " + userMessage)
                 ))
                 .build());
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(systemPrompt), groupId, botId, ctx), executor);
     }
 
     public CompletableFuture<String> generateProactive(Long groupId, String chatId,
@@ -79,12 +92,15 @@ public class GeminiService {
                                                        ConversationState state,
                                                        BotContext ctx) {
         log.info("[Gemini] Proactive. group={} reason={}", groupId, reason);
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        checkCooldown(groupId, botId);
         String systemPrompt = contextAssembly.assembleForProactive(groupId, chatId, reason, state, ctx);
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
                 .build());
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(systemPrompt)), executor);
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(systemPrompt), groupId, botId, ctx), executor);
     }
 
     public CompletableFuture<String> generateMimic(Long groupId, String chatId,
@@ -93,35 +109,28 @@ public class GeminiService {
                                                    String mimicTarget,
                                                    BotContext ctx) {
         log.info("[Gemini] Mimic. group={} target={}", groupId, mimicTarget);
-
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        checkCooldown(groupId, botId);
         String systemPrompt = contextAssembly.assembleForMimicReply(groupId, chatId, mimicTarget, ctx);
-
         String taskHint = reason != null
-                ? " [TASK — what to do right now]"
-                  + resolveShortTask(reason, state)
-                  + " [END TASK]"
+                ? " [TASK — what to do right now]" + resolveShortTask(reason, state) + " [END TASK]"
                 : "";
-
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("Respond now based on the task in your instructions.")))
                 .build());
-
         String fullPrompt = systemPrompt + taskHint;
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt)), executor);
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(fullPrompt), groupId, botId, ctx), executor);
     }
 
-    /**
-     * Generates a one-shot cutoff notice for a white-label bot telling a specific user that
-     * their off-topic engagement will not be answered for 15 minutes. Comes out in the bot's
-     * configured voice (business name, escalation contact, style) via the normal assembly pipeline.
-     */
     public CompletableFuture<String> generateCutoffNotice(Long groupId, String chatId,
                                                           String senderName, Long senderId,
                                                           String userMessage, BotContext ctx) {
         log.info("[Gemini] Cutoff notice. group={} sender={} user_id={}", groupId, senderName, senderId);
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        checkCooldown(groupId, botId);
         String systemPrompt = contextAssembly.assembleForReply(groupId, chatId, senderName, senderId, userMessage, ctx);
-
         String cutoffTask = """
                 
                 [TASK — what to do right now]
@@ -133,20 +142,34 @@ public class GeminiService {
                 matters. Keep it short (1-2 sentences), polite, in your configured voice. \
                 Do NOT include any date, time, or apology. Do NOT argue with them.
                 [END TASK]""";
-
         List<Content> contents = List.of(Content.builder()
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
                 .build());
-
         String fullPrompt = systemPrompt + cutoffTask;
-        return CompletableFuture.supplyAsync(() -> callGemini(modelId, contents, buildConfig(fullPrompt)), executor);
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(fullPrompt), groupId, botId, ctx), executor);
     }
 
-    private String callGemini(String model, List<Content> contents, GenerateContentConfig config) {
+    private String callGemini(String model, List<Content> contents, GenerateContentConfig config,
+                              Long groupId, Long botId, BotContext ctx) {
         Client client = keyPool.acquire();
         try {
             GenerateContentResponse response = client.models.generateContent(model, contents, config);
+
+            // Record token usage
+            response.usageMetadata().ifPresent(meta -> {
+                int prompt = meta.promptTokenCount().orElse(0);
+                int output = meta.candidatesTokenCount().orElse(0);
+                if (prompt > 0 || output > 0) {
+                    SubscriptionPlan plan = resolvePlan(ctx);
+                    String keyHash = keyPool.keyHashFor(client);
+                    tokenUsageTracker.recordUsage(keyHash, groupId, botId, plan, prompt, output);
+                    log.debug("[Gemini] Tokens — prompt={} output={} group={} bot={}",
+                            prompt, output, groupId, botId);
+                }
+            });
+
             return extractText(response);
         } catch (Exception e) {
             if (isRateLimitError(e)) {
@@ -159,6 +182,33 @@ public class GeminiService {
         } finally {
             keyPool.release(client);
         }
+    }
+
+    private void checkCooldown(Long groupId, Long botId) {
+        if (tokenUsageTracker.isGroupInCooldown(groupId)) {
+            throw new TokenBudgetExceededException("group", groupId);
+        }
+        if (tokenUsageTracker.isBotInCooldown(botId)) {
+            throw new TokenBudgetExceededException("bot", botId);
+        }
+    }
+
+    private SubscriptionPlan resolvePlan(BotContext ctx) {
+        try {
+            if (ctx != null && ctx.isWhiteLabel()) {
+                // For white-label bots, plan tracked against bot owner via BotRegistryService
+                // Use ENTERPRISE as default — TokenUsageTracker will enforce the actual budget
+                // when owner's plan is available at the analytics layer
+                return SubscriptionPlan.ENTERPRISE;
+            }
+            return SubscriptionPlan.FREE;
+        } catch (Exception e) {
+            return SubscriptionPlan.FREE;
+        }
+    }
+
+    private String resolveKeyHash(Client client) {
+        return keyPool.keyHashFor(client);
     }
 
     private GenerateContentConfig buildConfig(String systemPrompt) {

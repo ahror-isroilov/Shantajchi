@@ -88,6 +88,40 @@ public class GeminiKeyPool {
         return slots.size();
     }
 
+    /**
+     * Returns a live snapshot of each key slot's status for the super admin dashboard.
+     */
+    public String keyHashFor(Client client) {
+        for (GeminiKeySlot slot : slots) {
+            if (slot.client() == client) return slot.keyHash();
+        }
+        return "unknown";
+    }
+
+    public List<KeyStatus> getKeyStatuses(TokenUsageTracker tokenTracker) {
+        return slots.stream().map(slot -> new KeyStatus(
+                slot.keyHash(),
+                currentRpm(slot),
+                rpmLimit,
+                slot.inFlight(),
+                slot.isBackingOff(),
+                slot.backOffRemainingMs(),
+                tokenTracker.getKeyPromptTokens(slot.keyHash()),
+                tokenTracker.getKeyOutputTokens(slot.keyHash())
+        )).toList();
+    }
+
+    public record KeyStatus(
+            String keyHash,
+            long rpm,
+            int rpmLimit,
+            int inFlight,
+            boolean backingOff,
+            long backOffRemainingMs,
+            long promptTokens24h,
+            long outputTokens24h
+    ) {}
+
     private GeminiKeySlot selectSlot() {
         // Pass 1: eligible slots (not backing off, under RPM limit)
         GeminiKeySlot best = null;

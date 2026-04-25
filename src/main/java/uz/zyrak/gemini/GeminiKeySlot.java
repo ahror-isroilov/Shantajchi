@@ -41,6 +41,11 @@ public final class GeminiKeySlot {
         return System.currentTimeMillis() < backOffUntil.get();
     }
 
+    long backOffRemainingMs() {
+        long remaining = backOffUntil.get() - System.currentTimeMillis();
+        return Math.max(0, remaining);
+    }
+
     void backOff(long durationMs) {
         backOffUntil.set(System.currentTimeMillis() + durationMs);
     }
