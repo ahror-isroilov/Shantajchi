@@ -4,7 +4,6 @@ package uz.zyrak.admin.media;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -56,11 +55,8 @@ public class AdminMediaService {
             throw new IllegalStateException("Failed to add media item — duplicate fileId.");
         }
 
-        MediaItem saved = mediaItemRepository.findAll()
-                .stream()
-                .filter(m -> m.getFileId().equals(req.fileId()))
-                .findFirst()
-                .orElseThrow();
+        MediaItem saved = mediaItemRepository.findByFileId(req.fileId())
+                .orElseThrow(() -> new IllegalStateException("Media item not persisted: " + req.fileId()));
 
         log.info("[AdminMedia] Added {}:{} fileId={}", req.type(), req.group(), req.fileId());
         return toDto(saved);
@@ -116,34 +112,10 @@ public class AdminMediaService {
                 .orElseThrow(() -> new NoSuchElementException("Media item not found: " + id));
     }
 
-    /**
-     * Naive in-memory filtering on top of a full table fetch.
-     * Acceptable for a media library that will have hundreds — not millions — of rows.
-     * Replace with a @Query + Specification if the table grows large.
-     */
     private Page<MediaItem> fetchPage(MediaType type, MediaGroup group,
                                       Boolean active, int page, int size) {
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "addedAt"));
-
-        if (type == null && group == null && active == null) {
-            return mediaItemRepository.findAll(pageable);
-        }
-
-        var filtered = mediaItemRepository.findAll()
-                .stream()
-                .filter(m -> type == null || m.getType().equals(type))
-                .filter(m -> group == null || m.getGrp().equals(group))
-                .filter(m -> active == null || m.isActive() == active)
-                .sorted((a, b) -> b.getAddedAt().compareTo(a.getAddedAt()))
-                .toList();
-
-        int start = page * size;
-        int end = Math.min(start + size, filtered.size());
-        List<MediaItem> content = (start >= filtered.size())
-                ? java.util.Collections.emptyList()
-                : filtered.subList(start, end);
-
-        return new PageImpl<>(
-                content, pageable, filtered.size());
+        // Push all filtering into SQL — handles all filter combinations including nulls
+        return mediaItemRepository.findFiltered(type, group, active, pageable);
     }
 }

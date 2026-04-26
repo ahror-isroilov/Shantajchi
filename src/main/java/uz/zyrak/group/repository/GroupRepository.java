@@ -21,7 +21,15 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
 
     List<Group> findAllByActiveTrue();
 
+    long countByActiveTrue();
+
     long countByOwnerIdAndActiveTrue(Long ownerId);
+
+    @Query("SELECT g.groupId FROM Group g")
+    List<Long> findAllGroupIds();
+
+    @Query("SELECT g.groupId FROM Group g WHERE g.ownerId = :ownerId")
+    List<Long> findGroupIdsByOwnerId(@Param("ownerId") Long ownerId);
 
     @Modifying
     @Query(value = """

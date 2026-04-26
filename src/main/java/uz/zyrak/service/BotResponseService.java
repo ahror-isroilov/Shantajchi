@@ -10,6 +10,7 @@ import org.telegram.telegrambots.meta.api.objects.message.Message;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.BotContext;
 import uz.zyrak.admin.bots.BotInteractionClassifier;
+import uz.zyrak.gemini.GeminiUnavailableException;
 import uz.zyrak.gemini.TokenBudgetExceededException;
 import uz.zyrak.media.MediaDecision;
 import uz.zyrak.service.ConversationStateService.ConversationState;
@@ -84,6 +85,10 @@ public class BotResponseService {
                     if (cause instanceof TokenBudgetExceededException tbe) {
                         log.warn("[BotResponse] Token budget exceeded for {}={}, skipping direct reply.",
                                 tbe.getScopeType(), tbe.getScopeId());
+                        return null;
+                    }
+                    if (cause instanceof GeminiUnavailableException) {
+                        log.warn("[BotResponse] Gemini circuit breaker OPEN, skipping direct reply for chatId={}", chatId);
                         return null;
                     }
                     log.error("[BotResponse] generateReply failed. chatId={}: {}", chatId, ex.getMessage());
@@ -253,6 +258,10 @@ public class BotResponseService {
                     if (cause instanceof TokenBudgetExceededException tbe) {
                         log.warn("[BotResponse] Token budget exceeded for {}={}, skipping reply.",
                                 tbe.getScopeType(), tbe.getScopeId());
+                        return null;
+                    }
+                    if (cause instanceof GeminiUnavailableException) {
+                        log.warn("[BotResponse] Gemini circuit breaker OPEN, skipping proactive reply for chatId={}", chatId);
                         return null;
                     }
                     log.error("[BotResponse] generateAndSend failed. chatId={}: {}", chatId, ex.getMessage());

@@ -25,6 +25,10 @@ spring:
         write-dates-as-timestamps: false
     hikari:
       maximum-pool-size: 30
+      connection-timeout: 3000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      keepalive-time: 30000
 
   servlet:
     multipart:

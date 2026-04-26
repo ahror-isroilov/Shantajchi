@@ -2,7 +2,6 @@ package uz.zyrak.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import uz.zyrak.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
@@ -15,8 +14,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
 @Service
@@ -26,14 +23,14 @@ public class ConversationStateService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbc;
-    private final GeminiKeyPool keyPool;
+    private final GeminiService geminiService;
     private final String modelId;
 
-    private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
-
     private static final int SNAPSHOT_EVERY_N_MESSAGES = 15;
-    private static final Duration SNAPSHOT_TTL = Duration.ofMinutes(10);
-    private static final String STATE_KEY_PREFIX = "bot:conv_state:";
+    private static final Duration SNAPSHOT_TTL   = Duration.ofMinutes(10);
+    private static final Duration COUNTER_TTL    = Duration.ofHours(24);
+    private static final String STATE_KEY_PREFIX   = "bot:conv_state:";
+    private static final String COUNTER_KEY_PREFIX = "bot:snap_count:";
 
     private static final String SNAPSHOT_PROMPT = """
             You are analysing a live Telegram group chat to determine the current
@@ -61,24 +58,29 @@ public class ConversationStateService {
             StringRedisTemplate redis,
             ObjectMapper objectMapper,
             JdbcTemplate jdbc,
-            GeminiKeyPool keyPool,
+            GeminiService geminiService,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.contextBuffer = contextBuffer;
-        this.redis = redis;
-        this.objectMapper = objectMapper;
-        this.jdbc = jdbc;
-        this.modelId = modelId;
-        this.keyPool = keyPool;
+        this.contextBuffer  = contextBuffer;
+        this.redis          = redis;
+        this.objectMapper   = objectMapper;
+        this.jdbc           = jdbc;
+        this.geminiService  = geminiService;
+        this.modelId        = modelId;
     }
 
     // ── Trigger ───────────────────────────────────────────────────────────────
 
     @Async("botBackgroundExecutor")
     public void maybeSnapshot(Long groupId, String chatId) {
-        AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
-        if (counter.incrementAndGet() >= SNAPSHOT_EVERY_N_MESSAGES) {
-            counter.set(0);
+        String counterKey = COUNTER_KEY_PREFIX + groupId;
+        Long count = redis.opsForValue().increment(counterKey);
+        // Set TTL on first write so the counter self-cleans if a group goes idle
+        if (count != null && count == 1) {
+            redis.expire(counterKey, COUNTER_TTL);
+        }
+        if (count != null && count >= SNAPSHOT_EVERY_N_MESSAGES) {
+            redis.opsForValue().set(counterKey, "0");
             takeSnapshot(groupId, chatId);
         }
     }
@@ -117,20 +119,12 @@ public class ConversationStateService {
             recent.forEach(m -> prompt.append(m).append("\n"));
             prompt.append("\nNow produce the snapshot.");
 
-            com.google.genai.Client _client = keyPool.acquire();
-            GenerateContentResponse response;
-            try {
-                response = _client.models.generateContent(
-                        modelId,
-                        SNAPSHOT_PROMPT + "\n\n" + prompt,
-                        buildConfig()
-                );
-            } catch (Exception _e) {
-                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
-                throw _e;
-            } finally {
-                keyPool.release(_client);
-            }
+            GenerateContentResponse response = geminiService.callBackground(
+                    modelId,
+                    SNAPSHOT_PROMPT + "\n\n" + prompt,
+                    buildConfig()
+            );
+            if (response == null) return; // circuit breaker open
 
             String raw = response.text().strip();
             JsonNode node = objectMapper.readTree(raw);

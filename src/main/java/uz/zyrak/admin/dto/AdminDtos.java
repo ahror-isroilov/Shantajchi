@@ -47,7 +47,8 @@ public final class AdminDtos {
             boolean backingOff,
             long backOffRemainingMs,
             long promptTokens24h,
-            long outputTokens24h
+            long outputTokens24h,
+            String circuitState
     ) {
     }
 

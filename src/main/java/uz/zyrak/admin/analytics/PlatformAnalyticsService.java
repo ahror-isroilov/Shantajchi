@@ -2,6 +2,7 @@ package uz.zyrak.admin.analytics;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserRepository;
@@ -36,6 +37,7 @@ public class PlatformAnalyticsService {
     private final TokenUsageTracker tokenUsageTracker;
 
     @Transactional(readOnly = true)
+    @Cacheable("platform-summary")
     public PlatformSummaryDto getSummary() {
         OffsetDateTime now = OffsetDateTime.now();
         OffsetDateTime minus7d = now.minusDays(7);
@@ -52,7 +54,7 @@ public class PlatformAnalyticsService {
 
         // Platform reach
         long totalGroups = groupRepo.count();
-        long activeGroups = groupRepo.findAllByActiveTrue().size();
+        long activeGroups = groupRepo.countByActiveTrue();
         long groupsAddedLast7d = groupRepo.countGroupsAddedAfter(minus7d);
         long groupsAddedLast30d = groupRepo.countGroupsAddedAfter(minus30d);
         long groupsLastActiveLast24h = groupRepo.countGroupsLastActiveAfter(minus24h);
@@ -92,7 +94,7 @@ public class PlatformAnalyticsService {
                 .map(s -> new KeyStatDto(
                         s.keyHash(), s.rpm(), s.rpmLimit(), s.inFlight(),
                         s.backingOff(), s.backOffRemainingMs(),
-                        s.promptTokens24h(), s.outputTokens24h()))
+                        s.promptTokens24h(), s.outputTokens24h(), s.circuitState()))
                 .toList();
 
         return new PlatformSummaryDto(

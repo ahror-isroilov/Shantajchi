@@ -2,60 +2,60 @@ package uz.zyrak.bot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import uz.zyrak.gemini.GeminiKeyPool;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import uz.zyrak.service.ChatContextBuffer;
+import uz.zyrak.service.GeminiService;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
 @Service
 public class MoodUpdateService {
-    private final BotMoodService botMoodService;
-    private final ChatContextBuffer contextBuffer;
-    private final ObjectMapper objectMapper;
-    private final GeminiKeyPool keyPool;
-    private final String modelId;
+    private final BotMoodService      botMoodService;
+    private final ChatContextBuffer   contextBuffer;
+    private final ObjectMapper        objectMapper;
+    private final GeminiService       geminiService;
+    private final StringRedisTemplate redis;
+    private final String              modelId;
 
-    private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
-
-    private static final int UPDATE_EVERY_N_MESSAGES = 30;
-
-    private static final int ENERGY_DECAY_PER_CYCLE = 5;
+    private static final int      UPDATE_EVERY_N_MESSAGES = 30;
+    private static final int      ENERGY_DECAY_PER_CYCLE  = 5;
+    private static final String   COUNTER_KEY_PREFIX      = "bot:mood_count:";
+    private static final Duration COUNTER_TTL             = Duration.ofHours(24);
 
     public MoodUpdateService(
             BotMoodService botMoodService,
             ChatContextBuffer contextBuffer,
             ObjectMapper objectMapper,
-            GeminiKeyPool keyPool,
+            GeminiService geminiService,
+            StringRedisTemplate redis,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.botMoodService = botMoodService;
-        this.contextBuffer = contextBuffer;
-        this.objectMapper = objectMapper;
-        this.modelId = modelId;
-        this.keyPool = keyPool;
+        this.contextBuffer  = contextBuffer;
+        this.objectMapper   = objectMapper;
+        this.geminiService  = geminiService;
+        this.redis          = redis;
+        this.modelId        = modelId;
     }
 
-    /**
-     * Increments the per-group counter. When it hits UPDATE_EVERY_N_MESSAGES,
-     * triggers an async mood evaluation. Never blocks.
-     */
     @Async("botBackgroundExecutor")
     public void maybeUpdate(Long groupId, String chatId) {
-        AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
-        int count = counter.incrementAndGet();
-
-        if (count >= UPDATE_EVERY_N_MESSAGES) {
-            counter.set(0);
+        String counterKey = COUNTER_KEY_PREFIX + groupId;
+        Long count = redis.opsForValue().increment(counterKey);
+        if (count != null && count == 1) {
+            redis.expire(counterKey, COUNTER_TTL);
+        }
+        if (count != null && count >= UPDATE_EVERY_N_MESSAGES) {
+            redis.opsForValue().set(counterKey, "0");
             evaluateMood(groupId, chatId);
         }
     }
@@ -74,16 +74,9 @@ public class MoodUpdateService {
 
             String prompt = buildPrompt(recentMessages, currentMood, currentEnergy);
 
-            com.google.genai.Client _client = keyPool.acquire();
-            GenerateContentResponse response;
-            try {
-                response = _client.models.generateContent(modelId, prompt, buildConfig());
-            } catch (Exception _e) {
-                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
-                throw _e;
-            } finally {
-                keyPool.release(_client);
-            }
+            GenerateContentResponse response = geminiService.callBackground(
+                    modelId, prompt, buildConfig());
+            if (response == null) return; // circuit breaker open or no headroom
 
 
             JsonNode json = objectMapper.readTree(response.text());

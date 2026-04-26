@@ -8,13 +8,14 @@ import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.Schema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import uz.zyrak.service.ChatContextBuffer;
+import uz.zyrak.service.GeminiService;
 
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 @Slf4j
@@ -23,32 +24,39 @@ public class KnowledgeUpdateService {
     private final MemberKnowledgeService memberKnowledgeService;
     private final ChatContextBuffer      contextBuffer;
     private final ObjectMapper           objectMapper;
-    private final GeminiKeyPool          keyPool;
+    private final GeminiService          geminiService;
+    private final StringRedisTemplate    redis;
     private final String                 modelId;
 
-    private final ConcurrentHashMap<Long, AtomicInteger> counters = new ConcurrentHashMap<>();
-
-    private static final int UPDATE_EVERY_N_MESSAGES = 50;
+    private static final int      UPDATE_EVERY_N_MESSAGES = 50;
+    private static final String   COUNTER_KEY_PREFIX      = "bot:knowledge_count:";
+    private static final Duration COUNTER_TTL             = Duration.ofHours(24);
 
     public KnowledgeUpdateService(
             MemberKnowledgeService memberKnowledgeService,
             ChatContextBuffer contextBuffer,
             ObjectMapper objectMapper,
-            GeminiKeyPool keyPool,
+            GeminiService geminiService,
+            StringRedisTemplate redis,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.memberKnowledgeService = memberKnowledgeService;
         this.contextBuffer          = contextBuffer;
         this.objectMapper           = objectMapper;
+        this.geminiService          = geminiService;
+        this.redis                  = redis;
         this.modelId                = modelId;
-        this.keyPool                = keyPool;
     }
 
     @Async("botBackgroundExecutor")
     public void maybeUpdate(Long groupId, String chatId) {
-        AtomicInteger counter = counters.computeIfAbsent(groupId, k -> new AtomicInteger(0));
-        if (counter.incrementAndGet() >= UPDATE_EVERY_N_MESSAGES) {
-            counter.set(0);
+        String counterKey = COUNTER_KEY_PREFIX + groupId;
+        Long count = redis.opsForValue().increment(counterKey);
+        if (count != null && count == 1) {
+            redis.expire(counterKey, COUNTER_TTL);
+        }
+        if (count != null && count >= UPDATE_EVERY_N_MESSAGES) {
+            redis.opsForValue().set(counterKey, "0");
             extractAndPersist(groupId, chatId);
         }
     }
@@ -59,17 +67,9 @@ public class KnowledgeUpdateService {
             if (messages.isEmpty()) return;
 
             String prompt = buildPrompt(messages);
-            com.google.genai.Client _client = keyPool.acquire();
-            GenerateContentResponse response;
-            try {
-                response = _client.models.generateContent(modelId, prompt, buildConfig());
-            } catch (Exception _e) {
-                if (_e.getMessage() != null && (_e.getMessage().contains("429") || _e.getMessage().toLowerCase().contains("rate"))) keyPool.reportRateLimit(_client);
-                throw _e;
-            } finally {
-                keyPool.release(_client);
-            }
-
+            GenerateContentResponse response = geminiService.callBackground(
+                    modelId, prompt, buildConfig());
+            if (response == null) return; // circuit breaker open
 
             JsonNode json = objectMapper.readTree(response.text());
 

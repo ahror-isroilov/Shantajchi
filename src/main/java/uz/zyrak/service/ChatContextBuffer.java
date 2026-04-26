@@ -71,10 +71,8 @@ public class ChatContextBuffer {
      */
     public List<String> getRecentMessages(String chatId, int limit) {
         String key = bufferKey(chatId);
-        List<String> all = redis.opsForList().range(key, 0, -1);
-        if (all == null || all.isEmpty()) return Collections.emptyList();
-        int from = Math.max(0, all.size() - limit);
-        return all.subList(from, all.size());
+        List<String> recent = redis.opsForList().range(key, -limit, -1);
+        return recent == null ? Collections.emptyList() : recent;
     }
 
     public String lastMessageKey(String chatId) {

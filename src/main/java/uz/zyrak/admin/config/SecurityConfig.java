@@ -42,6 +42,7 @@ public class SecurityConfig {
 
     private final AdminUserDetailsService userDetailsService;
     private final JwtAuthFilter jwtAuthFilter;
+    private final AdminRateLimitFilter rateLimitFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -65,7 +66,8 @@ public class SecurityConfig {
                 )
 
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(rateLimitFilter, uz.zyrak.admin.auth.JwtAuthFilter.class);
 
         return http.build();
     }

@@ -28,6 +28,9 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
 
     long countByIdGroupId(Long groupId);
 
+    @Query("SELECT COUNT(mp) FROM MemberProfile mp WHERE mp.id.groupId IN :groupIds")
+    long countByGroupIdIn(@Param("groupIds") List<Long> groupIds);
+
     /**
      * Atomic upsert — safe against concurrent inserts from parallel webhook threads.
      * Uses ON CONFLICT DO UPDATE so two threads racing on the same (group_id, user_id)

@@ -16,6 +16,7 @@ import uz.zyrak.admin.bots.BotContext;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.bot.service.ContextAssemblyService;
+import uz.zyrak.gemini.GeminiCircuitBreaker;
 import uz.zyrak.gemini.GeminiKeyPool;
 import uz.zyrak.gemini.TokenBudgetExceededException;
 import uz.zyrak.gemini.TokenUsageTracker;
@@ -157,6 +158,9 @@ public class GeminiService {
         try {
             GenerateContentResponse response = client.models.generateContent(model, contents, config);
 
+            // Circuit breaker — success path
+            keyPool.recordSuccess();
+
             // Record token usage
             response.usageMetadata().ifPresent(meta -> {
                 int prompt = meta.promptTokenCount().orElse(0);
@@ -173,9 +177,12 @@ public class GeminiService {
             return extractText(response);
         } catch (Exception e) {
             if (isRateLimitError(e)) {
+                // 429 is key-specific — back off this key, don't count as breaker failure
                 keyPool.reportRateLimit(client);
                 log.warn("[Gemini] Rate limit hit on key, backing off: {}", e.getMessage());
             } else {
+                // All other failures count toward circuit breaker
+                keyPool.recordFailure();
                 log.error("[Gemini] Call failed: {}", e.getMessage());
             }
             throw e;
@@ -209,6 +216,48 @@ public class GeminiService {
 
     private String resolveKeyHash(Client client) {
         return keyPool.keyHashFor(client);
+    }
+
+    /**
+     * Low-level Gemini call for background services (ConversationStateService,
+     * KnowledgeUpdateService, MoodUpdateService) that build their own prompts.
+     * Routes through the shared keyPool so the circuit breaker and RPM tracking apply,
+     * but skips token budget enforcement (background calls use null scope).
+     *
+     * @param model   model ID to use
+     * @param prompt  the full prompt string
+     * @param config  pre-built GenerateContentConfig (with schema etc.)
+     * @return the raw response, or null if circuit breaker is open
+     */
+    public GenerateContentResponse callBackground(String model, String prompt,
+                                                  GenerateContentConfig config) {
+        // Don't let background classifiers consume tokens that block user replies
+        if (!keyPool.circuitState().equals(GeminiCircuitBreaker.State.CLOSED)
+                && !keyPool.circuitState().equals(GeminiCircuitBreaker.State.HALF_OPEN)) {
+            log.warn("[Gemini] Circuit breaker OPEN — skipping background call");
+            return null;
+        }
+        Client client = keyPool.acquire(GeminiKeyPool.CallPriority.BACKGROUND);
+        try {
+            List<Content> contents = List.of(Content.builder()
+                    .role("user")
+                    .parts(List.of(Part.fromText(prompt)))
+                    .build());
+            GenerateContentResponse response = client.models.generateContent(model, contents, config);
+            keyPool.recordSuccess();
+            return response;
+        } catch (Exception e) {
+            if (isRateLimitError(e)) {
+                keyPool.reportRateLimit(client);
+                log.warn("[Gemini] Background call rate limited: {}", e.getMessage());
+            } else {
+                keyPool.recordFailure();
+                log.warn("[Gemini] Background call failed: {}", e.getMessage());
+            }
+            throw e;
+        } finally {
+            keyPool.release(client);
+        }
     }
 
     private GenerateContentConfig buildConfig(String systemPrompt) {

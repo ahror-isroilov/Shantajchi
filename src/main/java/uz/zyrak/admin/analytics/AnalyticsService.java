@@ -13,10 +13,10 @@ import uz.zyrak.bot.BotMood;
 import uz.zyrak.bot.repository.BotMoodRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.OwnerDirectiveRepository;
-import uz.zyrak.group.Group;
 import uz.zyrak.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -36,24 +36,27 @@ public class AnalyticsService {
 
         List<Long> visibleGroupIds = resolveVisibleGroupIds(principal);
 
-        int totalGroups = visibleGroupIds.size();
+        if (visibleGroupIds.isEmpty()) {
+            return emptysummary(principal);
+        }
 
-        int activeGroups = (int) groupRepository.findAllByActiveTrue()
-                .stream()
-                .filter(g -> visibleGroupIds.contains(g.getGroupId()))
-                .count();
+        int totalGroups  = visibleGroupIds.size();
+        // Single COUNT query — no entity hydration
+        long activeGroups = groupRepository.countByActiveTrue();
+        if (!principal.isSuperAdmin()) {
+            activeGroups = groupRepository.countByOwnerIdAndActiveTrue(principal.getOwnerId());
+        }
 
-        int totalMembers = visibleGroupIds.stream()
-                .mapToInt(gid -> memberProfileRepository.findByIdGroupId(gid).size())
-                .sum();
+        // Single aggregate COUNT query instead of N findByIdGroupId() calls
+        long totalMembers = memberProfileRepository.countByGroupIdIn(visibleGroupIds);
 
         OffsetDateTime now = OffsetDateTime.now();
-        int activeDirectives = visibleGroupIds.stream()
-                .mapToInt(gid -> ownerDirectiveRepository.findActiveByGroupId(gid, now).size())
-                .sum();
+        // Single aggregate COUNT query instead of N findActiveByGroupId() calls
+        long activeDirectives = ownerDirectiveRepository.countActiveByGroupIdIn(visibleGroupIds, now);
 
-        Map<String, Long> moodDistribution = visibleGroupIds.stream()
-                .flatMap(gid -> botMoodRepository.findByGroupId(gid).stream())
+        // Single IN query for all moods at once instead of N findByGroupId() calls
+        Map<String, Long> moodDistribution = botMoodRepository.findByGroupIdIn(visibleGroupIds)
+                .stream()
                 .collect(Collectors.groupingBy(BotMood::getMood, Collectors.counting()));
 
         List<RegisteredBot> bots = principal.isSuperAdmin()
@@ -61,7 +64,7 @@ public class AnalyticsService {
                 : registeredBotRepository.findByOwnerIdAndActiveTrue(principal.getOwnerId());
 
         int registeredBots = bots.size();
-        int assignedBots = (int) bots.stream().filter(RegisteredBot::isAssigned).count();
+        int assignedBots   = (int) bots.stream().filter(RegisteredBot::isAssigned).count();
 
         SubscriptionPlan plan = principal.getPlan();
 
@@ -77,9 +80,9 @@ public class AnalyticsService {
 
         return new AnalyticsSummaryDto(
                 totalGroups,
-                activeGroups,
-                totalMembers,
-                activeDirectives,
+                (int) activeGroups,
+                (int) totalMembers,
+                (int) activeDirectives,
                 registeredBots,
                 assignedBots,
                 moodDistribution,
@@ -90,13 +93,22 @@ public class AnalyticsService {
 
     private List<Long> resolveVisibleGroupIds(AdminUserDetails principal) {
         if (principal.isSuperAdmin()) {
-            return groupRepository.findAll().stream()
-                    .map(Group::getGroupId)
-                    .collect(Collectors.toList());
+            return groupRepository.findAllGroupIds();
         }
-        return groupRepository.findAll().stream()
-                .filter(g -> principal.getOwnerId().equals(g.getOwnerId()))
-                .map(Group::getGroupId)
-                .collect(Collectors.toList());
+        return groupRepository.findGroupIdsByOwnerId(principal.getOwnerId());
+    }
+
+    private AnalyticsSummaryDto emptysummary(AdminUserDetails principal) {
+        SubscriptionPlan plan = principal.getPlan();
+        return new AnalyticsSummaryDto(
+                0, 0, 0, 0, 0, 0,
+                Collections.emptyMap(),
+                plan.name(),
+                new PlanLimitsDto(
+                        plan.maxGroups(), plan.maxBots(), plan.responseRateCap(),
+                        plan.canUseDirectives(), plan.canUsePersonaTypes(),
+                        plan.canUseCustomPersona(), plan.canUseBotAnalytics()
+                )
+        );
     }
 }

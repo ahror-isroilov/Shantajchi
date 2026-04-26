@@ -49,7 +49,7 @@ public class AnalyticsController {
                 .map(s -> new AdminDtos.KeyStatDto(
                         s.keyHash(), s.rpm(), s.rpmLimit(), s.inFlight(),
                         s.backingOff(), s.backOffRemainingMs(),
-                        s.promptTokens24h(), s.outputTokens24h()))
+                        s.promptTokens24h(), s.outputTokens24h(), s.circuitState()))
                 .toList();
         return ResponseEntity.ok(stats);
     }}

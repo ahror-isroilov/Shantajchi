@@ -32,6 +32,7 @@ public class GeminiKeyPool {
     private final StringRedisTemplate redis;
     private final int rpmLimit;
     private final AtomicInteger robin = new AtomicInteger(0);
+    private final GeminiCircuitBreaker circuitBreaker = new GeminiCircuitBreaker();
 
     public GeminiKeyPool(List<String> apiKeys, StringRedisTemplate redis, int rpmLimit) {
         if (apiKeys == null || apiKeys.isEmpty()) {
@@ -45,14 +46,65 @@ public class GeminiKeyPool {
 
     /**
      * Acquires a {@link Client} from the best available slot.
+     * Throws {@link GeminiUnavailableException} if the circuit breaker is OPEN.
      * Caller MUST call {@link #release(Client)} in a finally block.
+     *
+     * Use {@link #acquire(CallPriority)} for background calls.
      */
     public Client acquire() {
-        GeminiKeySlot chosen = selectSlot();
+        return acquire(CallPriority.FOREGROUND);
+    }
+
+    /**
+     * Acquires a client with the given priority.
+     *
+     * FOREGROUND — user-facing reply calls. Always use any available slot.
+     * BACKGROUND — classifiers, knowledge extraction, mood updates.
+     *   Only proceeds if the best slot has in-flight count below BACKGROUND_MAX_IN_FLIGHT.
+     *   If all slots are loaded, throws {@link GeminiUnavailableException} so the background
+     *   task is skipped rather than starving foreground calls.
+     */
+    public Client acquire(CallPriority priority) {
+        if (!circuitBreaker.allowRequest()) {
+            throw new GeminiUnavailableException("Gemini circuit breaker is OPEN — skipping call");
+        }
+        GeminiKeySlot chosen = priority == CallPriority.BACKGROUND
+                ? selectSlotForBackground()
+                : selectSlot();
         chosen.acquire();
         incrementRpm(chosen);
-        log.debug("[GeminiKeyPool] Acquired key={} inFlight={}", chosen.keyHash(), chosen.inFlight());
+        log.debug("[GeminiKeyPool] Acquired key={} inFlight={} priority={}", chosen.keyHash(), chosen.inFlight(), priority);
         return chosen.client();
+    }
+
+    public enum CallPriority { FOREGROUND, BACKGROUND }
+
+    /** Max in-flight a background call will tolerate before yielding. */
+    private static final int BACKGROUND_MAX_IN_FLIGHT = 2;
+
+    private GeminiKeySlot selectSlotForBackground() {
+        // Only select a slot that has headroom — don't compete with foreground calls
+        GeminiKeySlot best = null;
+        for (GeminiKeySlot slot : slots) {
+            if (slot.isBackingOff()) continue;
+            if (currentRpm(slot) >= rpmLimit) continue;
+            if (slot.inFlight() >= BACKGROUND_MAX_IN_FLIGHT) continue;
+            if (best == null || slot.inFlight() < best.inFlight()) best = slot;
+        }
+        if (best != null) return best;
+        throw new GeminiUnavailableException("No slot available for background call — all slots busy with foreground work");
+    }
+
+    public void recordSuccess() {
+        circuitBreaker.recordSuccess();
+    }
+
+    public void recordFailure() {
+        circuitBreaker.recordFailure();
+    }
+
+    public GeminiCircuitBreaker.State circuitState() {
+        return circuitBreaker.getState();
     }
 
     /**
@@ -99,6 +151,7 @@ public class GeminiKeyPool {
     }
 
     public List<KeyStatus> getKeyStatuses(TokenUsageTracker tokenTracker) {
+        String circuit = circuitBreaker.getState().name();
         return slots.stream().map(slot -> new KeyStatus(
                 slot.keyHash(),
                 currentRpm(slot),
@@ -107,7 +160,8 @@ public class GeminiKeyPool {
                 slot.isBackingOff(),
                 slot.backOffRemainingMs(),
                 tokenTracker.getKeyPromptTokens(slot.keyHash()),
-                tokenTracker.getKeyOutputTokens(slot.keyHash())
+                tokenTracker.getKeyOutputTokens(slot.keyHash()),
+                circuit
         )).toList();
     }
 
@@ -119,7 +173,8 @@ public class GeminiKeyPool {
             boolean backingOff,
             long backOffRemainingMs,
             long promptTokens24h,
-            long outputTokens24h
+            long outputTokens24h,
+            String circuitState
     ) {}
 
     private GeminiKeySlot selectSlot() {

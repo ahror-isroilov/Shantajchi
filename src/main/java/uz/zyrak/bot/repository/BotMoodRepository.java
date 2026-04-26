@@ -8,12 +8,16 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.bot.BotMood;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface BotMoodRepository extends JpaRepository<BotMood, Long> {
 
     Optional<BotMood> findByGroupId(Long groupId);
+
+    @Query("SELECT b FROM BotMood b WHERE b.groupId IN :groupIds")
+    List<BotMood> findByGroupIdIn(@Param("groupIds") List<Long> groupIds);
 
     @Modifying
     @Transactional

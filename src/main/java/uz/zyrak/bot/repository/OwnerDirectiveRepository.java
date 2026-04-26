@@ -24,6 +24,15 @@ public interface OwnerDirectiveRepository extends JpaRepository<OwnerDirective, 
     List<OwnerDirective> findActiveByGroupId(@Param("groupId") Long groupId,
                                              @Param("now") OffsetDateTime now);
 
+    @Query("""
+        SELECT COUNT(d) FROM OwnerDirective d
+        WHERE d.group.groupId IN :groupIds
+          AND d.active = true
+          AND (d.expiresAt IS NULL OR d.expiresAt > :now)
+    """)
+    long countActiveByGroupIdIn(@Param("groupIds") List<Long> groupIds,
+                                @Param("now") OffsetDateTime now);
+
     @Modifying
     @Transactional
     @Query("""

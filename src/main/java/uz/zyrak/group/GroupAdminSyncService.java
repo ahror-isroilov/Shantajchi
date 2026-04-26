@@ -41,22 +41,25 @@ public class GroupAdminSyncService {
 
         adminRepo.deleteByGroupId(groupId);
 
+        List<GroupTelegramAdmin> toSave = new java.util.ArrayList<>();
         for (ChatMember member : admins) {
             String status = member.getStatus();
             if (!"creator".equals(status) && !"administrator".equals(status)) continue;
-
-            Long telegramUserId = member.getUser().getId();
             if (Boolean.TRUE.equals(member.getUser().getIsBot())) continue;
 
-            GroupTelegramAdmin row = GroupTelegramAdmin.builder()
+            Long telegramUserId = member.getUser().getId();
+            toSave.add(GroupTelegramAdmin.builder()
                     .id(new GroupTelegramAdminId(groupId, telegramUserId))
                     .role(status)
                     .syncedAt(OffsetDateTime.now())
-                    .build();
-            adminRepo.save(row);
+                    .build());
         }
 
-        log.info("[AdminSync] Synced {} admins for group={}", admins.size(), groupId);
+        if (!toSave.isEmpty()) {
+            adminRepo.saveAll(toSave);
+        }
+
+        log.info("[AdminSync] Synced {} admins for group={}", toSave.size(), groupId);
         return admins;
     }
 
