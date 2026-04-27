@@ -22,7 +22,6 @@ public enum SubscriptionPlan {
     }
 
     public int responseRateCap() {
-        // FREE is capped at 30; all others are unconstrained (-1 = no cap)
         return this == FREE ? 30 : -1;
     }
 
@@ -37,8 +36,8 @@ public enum SubscriptionPlan {
         return switch (this) {
             case FREE       ->    50_000L;
             case PRO        ->   200_000L;
-            case BUSINESS   -> 1_000_000L;
-            case ENTERPRISE -> 5_000_000L;
+            case BUSINESS   ->   500_000L;
+            case ENTERPRISE ->   1_500_000L;
         };
     }
 
