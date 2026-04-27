@@ -36,8 +36,8 @@ public enum SubscriptionPlan {
         return switch (this) {
             case FREE       ->    50_000L;
             case PRO        ->   200_000L;
-            case BUSINESS   ->   500_000L;
-            case ENTERPRISE ->   1_500_000L;
+            case BUSINESS   ->   1_000_000L;
+            case ENTERPRISE ->   5_000_000L;
         };
     }
 
