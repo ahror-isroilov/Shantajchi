@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import uz.zyrak.admin.auth.AccountPendingDeletionException;
 import uz.zyrak.admin.subscription.PlanLimitException;
+import uz.zyrak.gemini.TokenBudgetExceededException;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -59,6 +60,17 @@ public class GlobalExceptionHandler {
                 "limitType", ex.getLimitType(),
                 "currentPlan", ex.getCurrentPlan().name(),
                 "requiredPlan", ex.getRequiredPlan().name(),
+                "message", ex.getMessage(),
+                "timestamp", OffsetDateTime.now().toString()
+        ));
+    }
+
+    @ExceptionHandler(TokenBudgetExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleTokenBudget(TokenBudgetExceededException ex) {
+        log.error("[Gemini API] Token budget exceeded: {}", ex.getMessage(), ex);
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "status", 429,
+                "error", "Token budget exceeded",
                 "message", ex.getMessage(),
                 "timestamp", OffsetDateTime.now().toString()
         ));
