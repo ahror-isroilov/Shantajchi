@@ -34,10 +34,10 @@ public enum SubscriptionPlan {
 
     public long dailyTokenBudget() {
         return switch (this) {
-            case FREE       ->    50_000L;
-            case PRO        ->   200_000L;
-            case BUSINESS   ->   1_000_000L;
-            case ENTERPRISE ->   5_000_000L;
+            case FREE       ->    100_000L;
+            case PRO        ->   500_000L;
+            case BUSINESS   ->   1_333_000L;
+            case ENTERPRISE ->   6_666_000L;
         };
     }
 

@@ -20,6 +20,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.StringJoiner;
 
 @Slf4j
@@ -33,7 +34,6 @@ public class ContextAssemblyService {
     private final ChatContextBuffer contextBuffer;
     private final BotKnowledgeService botKnowledgeService;
     private final RegisteredBotRepository botRepo;
-    private final GroupConfigRepository groupConfigRepo;
     private final MemberProfileRepository memberProfileRepo;
 
     public ContextAssemblyService(
@@ -54,7 +54,6 @@ public class ContextAssemblyService {
         this.contextBuffer = contextBuffer;
         this.botKnowledgeService = botKnowledgeService;
         this.botRepo = botRepo;
-        this.groupConfigRepo = groupConfigRepo;
         this.memberProfileRepo = memberProfileRepo;
     }
 
@@ -119,9 +118,22 @@ public class ContextAssemblyService {
             if (!directives.isBlank()) sj.add(directives);
         }
 
-        // 6. Member profiles
+        // 6. Member profiles — filtered to recent participants to bound prompt size.
+        // Extract usernames from the recent message buffer (format: "[Username]: message")
+        // so only active conversants are injected, not all 25+ members wholesale.
+        List<String> recentMessages = contextBuffer.getRecentMessages(chatId, 20);
+        Set<String> recentParticipants = recentMessages.stream()
+                .map(m -> {
+                    int start = m.indexOf('[');
+                    int end = m.indexOf(']');
+                    if (start == 0 && end > 1) return m.substring(1, end).toLowerCase();
+                    return null;
+                })
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+
         MemberKnowledgeService.KnowledgeContext knowledge =
-                memberKnowledgeService.buildKnowledgeContext(groupId);
+                memberKnowledgeService.buildKnowledgeContextForParticipants(groupId, recentParticipants);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
         // 7. Group lore — Zyrak only; business bots don't accumulate inside jokes

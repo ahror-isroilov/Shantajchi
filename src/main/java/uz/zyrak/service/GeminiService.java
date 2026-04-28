@@ -20,6 +20,7 @@ import uz.zyrak.gemini.GeminiCircuitBreaker;
 import uz.zyrak.gemini.GeminiKeyPool;
 import uz.zyrak.gemini.TokenBudgetExceededException;
 import uz.zyrak.gemini.TokenUsageTracker;
+import uz.zyrak.group.repository.GroupRepository;
 import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
@@ -36,6 +37,7 @@ public class GeminiService {
     private final ContextAssemblyService contextAssembly;
     private final TokenUsageTracker tokenUsageTracker;
     private final SubscriptionService subscriptionService;
+    private final GroupRepository groupRepository;
     private final String modelId;
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -44,13 +46,15 @@ public class GeminiService {
             ContextAssemblyService contextAssembly,
             TokenUsageTracker tokenUsageTracker,
             SubscriptionService subscriptionService,
+            GroupRepository groupRepository,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.keyPool = keyPool;
-        this.contextAssembly = contextAssembly;
-        this.tokenUsageTracker = tokenUsageTracker;
+        this.keyPool             = keyPool;
+        this.contextAssembly     = contextAssembly;
+        this.tokenUsageTracker   = tokenUsageTracker;
         this.subscriptionService = subscriptionService;
-        this.modelId = modelId;
+        this.groupRepository     = groupRepository;
+        this.modelId             = modelId;
         log.info("[Gemini] Service initialised with model={} keyCount={}", modelId, keyPool.size());
     }
 
@@ -166,7 +170,7 @@ public class GeminiService {
                 int prompt = meta.promptTokenCount().orElse(0);
                 int output = meta.candidatesTokenCount().orElse(0);
                 if (prompt > 0 || output > 0) {
-                    SubscriptionPlan plan = resolvePlan(ctx);
+                    SubscriptionPlan plan = resolvePlan(groupId, ctx);
                     String keyHash = keyPool.keyHashFor(client);
                     tokenUsageTracker.recordUsage(keyHash, groupId, botId, plan, prompt, output);
                     log.debug("[Gemini] Tokens — prompt={} output={} group={} bot={}",
@@ -200,16 +204,29 @@ public class GeminiService {
         }
     }
 
-    private SubscriptionPlan resolvePlan(BotContext ctx) {
+    private SubscriptionPlan resolvePlan(Long groupId, BotContext ctx) {
         try {
-            if (ctx != null && ctx.isWhiteLabel()) {
-                // For white-label bots, plan tracked against bot owner via BotRegistryService
-                // Use ENTERPRISE as default — TokenUsageTracker will enforce the actual budget
-                // when owner's plan is available at the analytics layer
-                return SubscriptionPlan.ENTERPRISE;
+            if (ctx != null && ctx.isWhiteLabel() && ctx.registeredBotId() != null) {
+                // White-label bot — plan belongs to the bot owner
+                // BotContext doesn't carry ownerId directly, but the bot's groupId
+                // corresponds to ctx.lockedGroupId(). We resolve via the group's owner.
+                if (ctx.lockedGroupId() != null) {
+                    return groupRepository.findByGroupId(ctx.lockedGroupId())
+                            .map(g -> subscriptionService.getActivePlan(g.getOwnerId()))
+                            .orElse(SubscriptionPlan.FREE);
+                }
+                return SubscriptionPlan.FREE;
+            }
+            // Zyrak group — resolve the group owner's actual subscription plan
+            if (groupId != null) {
+                return groupRepository.findByGroupId(groupId)
+                        .map(g -> subscriptionService.getActivePlan(g.getOwnerId()))
+                        .orElse(SubscriptionPlan.FREE);
             }
             return SubscriptionPlan.FREE;
         } catch (Exception e) {
+            log.warn("[Gemini] resolvePlan failed for group={} bot={}: {}",
+                    groupId, ctx != null ? ctx.registeredBotId() : null, e.getMessage());
             return SubscriptionPlan.FREE;
         }
     }

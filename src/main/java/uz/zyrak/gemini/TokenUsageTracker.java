@@ -2,11 +2,13 @@ package uz.zyrak.gemini;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Tracks Gemini token usage in Redis and enforces per-scope daily token budgets.
@@ -18,16 +20,19 @@ import java.time.Duration;
  *   gemini:tokens:bot:{botId}           — 24h rolling token total for a white-label bot
  *   gemini:cooldown:group:{groupId}     — presence = group in 1h token cooldown
  *   gemini:cooldown:bot:{botId}         — presence = bot in 1h token cooldown
+ *
+ * Read operations for the dashboard use Redis pipelines to batch all GETs
+ * for a scope into a single round-trip instead of 3 sequential calls.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class TokenUsageTracker {
 
-    private static final String KEY_PROMPT  = "gemini:tokens:key:%s:prompt";
-    private static final String KEY_OUTPUT  = "gemini:tokens:key:%s:output";
-    private static final String GROUP_TOKENS = "gemini:tokens:group:%d";
-    private static final String BOT_TOKENS   = "gemini:tokens:bot:%d";
+    private static final String KEY_PROMPT    = "gemini:tokens:key:%s:prompt";
+    private static final String KEY_OUTPUT    = "gemini:tokens:key:%s:output";
+    private static final String GROUP_TOKENS  = "gemini:tokens:group:%d";
+    private static final String BOT_TOKENS    = "gemini:tokens:bot:%d";
     private static final String GROUP_COOLDOWN = "gemini:cooldown:group:%d";
     private static final String BOT_COOLDOWN   = "gemini:cooldown:bot:%d";
 
@@ -38,15 +43,8 @@ public class TokenUsageTracker {
 
     /**
      * Records token usage from a Gemini response.
-     * Increments per-key, per-group, and per-bot counters.
+     * Increments per-key, per-group, and per-bot counters atomically.
      * Enforces the scope budget and sets a cooldown if exceeded.
-     *
-     * @param keyHash      API key identifier
-     * @param groupId      Zyrak group ID (null for white-label only calls)
-     * @param botId        white-label bot ID (null for Zyrak calls)
-     * @param plan         subscription plan of the scope owner (for budget lookup)
-     * @param promptTokens prompt token count from response metadata
-     * @param outputTokens output token count from response metadata
      */
     public void recordUsage(String keyHash, Long groupId, Long botId,
                             SubscriptionPlan plan,
@@ -54,11 +52,9 @@ public class TokenUsageTracker {
         int total = promptTokens + outputTokens;
         if (total <= 0) return;
 
-        // Per-key counters
         incrementWithTtl(KEY_PROMPT.formatted(keyHash), promptTokens, TOKEN_TTL);
         incrementWithTtl(KEY_OUTPUT.formatted(keyHash), outputTokens, TOKEN_TTL);
 
-        // Per-scope counters + budget check
         long budget = plan != null ? plan.dailyTokenBudget() : SubscriptionPlan.FREE.dailyTokenBudget();
 
         if (groupId != null) {
@@ -79,21 +75,71 @@ public class TokenUsageTracker {
     }
 
     public boolean isGroupInCooldown(Long groupId) {
-        return groupId != null && Boolean.TRUE.equals(redis.hasKey(GROUP_COOLDOWN.formatted(groupId)));
+        return groupId != null && redis.hasKey(GROUP_COOLDOWN.formatted(groupId));
     }
 
     public boolean isBotInCooldown(Long botId) {
-        return botId != null && Boolean.TRUE.equals(redis.hasKey(BOT_COOLDOWN.formatted(botId)));
+        return botId != null && redis.hasKey(BOT_COOLDOWN.formatted(botId));
     }
 
     public void setGroupCooldown(Long groupId) {
         redis.opsForValue().set(GROUP_COOLDOWN.formatted(groupId), "1", COOLDOWN_TTL);
+        // Reset the token counter at the same time so when the cooldown
+        // expires in 1h the budget is fully restored — prevents immediate re-trigger
+        // where the 24h token counter is still above budget.
+        redis.opsForValue().set(GROUP_TOKENS.formatted(groupId), "0", TOKEN_TTL);
     }
 
     public void setBotCooldown(Long botId) {
         redis.opsForValue().set(BOT_COOLDOWN.formatted(botId), "1", COOLDOWN_TTL);
+        redis.opsForValue().set(BOT_TOKENS.formatted(botId), "0", TOKEN_TTL);
     }
 
+    /**
+     * Returns a fully populated TokenScopeSnapshot for a group in a single
+     * Redis pipeline round-trip (3 commands, 1 network call).
+     * Used by the dashboard list endpoint to avoid 3 sequential Redis calls per group.
+     */
+    public TokenScopeSnapshot getGroupSnapshot(Long groupId) {
+        if (groupId == null) return TokenScopeSnapshot.zero();
+        String tokensKey   = GROUP_TOKENS.formatted(groupId);
+        String cooldownKey = GROUP_COOLDOWN.formatted(groupId);
+        return fetchSnapshot(tokensKey, cooldownKey);
+    }
+
+    /**
+     * Returns a fully populated TokenScopeSnapshot for a bot in a single
+     * Redis pipeline round-trip.
+     */
+    public TokenScopeSnapshot getBotSnapshot(Long botId) {
+        if (botId == null) return TokenScopeSnapshot.zero();
+        String tokensKey   = BOT_TOKENS.formatted(botId);
+        String cooldownKey = BOT_COOLDOWN.formatted(botId);
+        return fetchSnapshot(tokensKey, cooldownKey);
+    }
+
+    private TokenScopeSnapshot fetchSnapshot(String tokensKey, String cooldownKey) {
+        try {
+            List<Object> results = redis.executePipelined((RedisConnection conn) -> {
+                byte[] tk = tokensKey.getBytes();
+                byte[] ck = cooldownKey.getBytes();
+                conn.stringCommands().get(tk);     // [0] tokens used
+                conn.keyCommands().exists(ck);     // [1] in cooldown bool
+                conn.keyCommands().pTtl(ck);       // [2] cooldown TTL in ms
+                return null;
+            });
+
+            long used = parseLong(results.get(0));
+            boolean inCooldown = Boolean.TRUE.equals(results.get(1));
+            long cooldownMs = inCooldown ? Math.max(0L, parseLong(results.get(2))) : 0L;
+            return new TokenScopeSnapshot(used, inCooldown, cooldownMs);
+        } catch (Exception e) {
+            log.warn("[TokenTracker] Pipeline fetch failed for key={}: {}", tokensKey, e.getMessage());
+            return TokenScopeSnapshot.zero();
+        }
+    }
+
+    // Legacy single-key accessors — kept for non-list contexts (e.g. GeminiService checks)
     public long getGroupTokensUsed(Long groupId) {
         return getLong(GROUP_TOKENS.formatted(groupId));
     }
@@ -118,12 +164,35 @@ public class TokenUsageTracker {
         return cooldownRemainingMs(BOT_COOLDOWN.formatted(botId));
     }
 
+    /**
+     * Atomically increments a counter and sets the TTL on first write using a Lua script.
+     * This eliminates the race condition where two concurrent threads both see count==amount
+     * and both try to set the TTL — or where the TTL call fails and the key lives forever.
+     *
+     * The Lua script runs atomically on the Redis server:
+     *   1. INCRBY the key
+     *   2. If the result equals amount (first write), set the TTL
+     *   3. Return the new value
+     */
+    private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> INCREMENT_SCRIPT =
+            new org.springframework.data.redis.core.script.DefaultRedisScript<>(
+                    """
+                    local val = redis.call('INCRBY', KEYS[1], ARGV[1])
+                    if val == tonumber(ARGV[1]) then
+                      redis.call('EXPIRE', KEYS[1], ARGV[2])
+                    end
+                    return val
+                    """,
+                    Long.class
+            );
+
     private long incrementWithTtl(String key, long amount, Duration ttl) {
-        Long result = redis.opsForValue().increment(key, amount);
-        if (result != null && result == amount) {
-            redis.expire(key, ttl);
-        }
-        return result != null ? result : amount;
+        return redis.execute(
+                INCREMENT_SCRIPT,
+                List.of(key),
+                String.valueOf(amount),
+                String.valueOf(ttl.getSeconds())
+        );
     }
 
     private long getLong(String key) {
@@ -133,8 +202,24 @@ public class TokenUsageTracker {
     }
 
     private long cooldownRemainingMs(String key) {
-        Long ttl = redis.getExpire(key);
-        if (ttl == null || ttl < 0) return 0L;
+        long ttl = redis.getExpire(key);
+        if (ttl < 0) return 0L;
         return ttl * 1000L;
+    }
+
+    private long parseLong(Object val) {
+        if (val == null) return 0L;
+        if (val instanceof Long l) return l;
+        if (val instanceof String s) {
+            try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0L; }
+        }
+        return 0L;
+    }
+
+    /** Snapshot of a single scope's token state — populated in one pipeline round-trip. */
+    public record TokenScopeSnapshot(long tokensUsed, boolean inCooldown, long cooldownRemainingMs) {
+        public static TokenScopeSnapshot zero() {
+            return new TokenScopeSnapshot(0L, false, 0L);
+        }
     }
 }

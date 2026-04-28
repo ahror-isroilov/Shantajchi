@@ -17,6 +17,7 @@ import uz.zyrak.group.repository.GroupRepository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -92,16 +93,70 @@ public class MemberKnowledgeService {
     }
 
 
+    private static final int MAX_PROFILES_IN_CONTEXT = 6;
+
+    /**
+     * Builds a member profile block filtered to active participants only.
+     * Prevents prompt bloat in large groups: instead of injecting all 25+ member
+     * profiles on every call, we inject only the members who appear in the recent
+     * message buffer, capped at MAX_PROFILES_IN_CONTEXT.
+     *
+     * Falls back to most-recently-updated profiles if buffer yields fewer than the cap.
+     */
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
-        List<MemberProfile> profiles = memberProfileRepository.findByIdGroupId(groupId);
-        if (profiles.isEmpty()) return "";
+        return buildMemberBlockForParticipants(groupId, null);
+    }
+
+    public String buildMemberBlockForParticipants(Long groupId, Set<String> recentUsernames) {
+        List<MemberProfile> all = memberProfileRepository.findByIdGroupId(groupId);
+        if (all.isEmpty()) return "";
+
+        List<MemberProfile> toRender;
+
+        if (recentUsernames != null && !recentUsernames.isEmpty()) {
+            // Priority 1: members who appeared in recent messages
+            List<MemberProfile> active = all.stream()
+                    .filter(p -> p.getUsername() != null
+                            && recentUsernames.contains(p.getUsername().toLowerCase()))
+                    .limit(MAX_PROFILES_IN_CONTEXT)
+                    .toList();
+
+            if (active.size() < MAX_PROFILES_IN_CONTEXT) {
+                Set<Long> activeIds = active.stream()
+                        .map(p -> p.getId().getUserId())
+                        .collect(java.util.stream.Collectors.toSet());
+                List<MemberProfile> extras = all.stream()
+                        .filter(p -> !activeIds.contains(p.getId().getUserId()))
+                        .sorted((a, b) -> {
+                            if (a.getLastUpdated() == null) return 1;
+                            if (b.getLastUpdated() == null) return -1;
+                            return b.getLastUpdated().compareTo(a.getLastUpdated());
+                        })
+                        .limit(MAX_PROFILES_IN_CONTEXT - active.size())
+                        .toList();
+                List<MemberProfile> combined = new java.util.ArrayList<>(active);
+                combined.addAll(extras);
+                toRender = combined;
+            } else {
+                toRender = active;
+            }
+        } else {
+            // No participant filter — still cap to MAX to bound prompt size
+            toRender = all.size() <= MAX_PROFILES_IN_CONTEXT ? all
+                    : all.stream()
+                      .sorted((a, b) -> {
+                          if (a.getLastUpdated() == null) return 1;
+                          if (b.getLastUpdated() == null) return -1;
+                          return b.getLastUpdated().compareTo(a.getLastUpdated());
+                      })
+                      .limit(MAX_PROFILES_IN_CONTEXT)
+                      .toList();
+        }
 
         StringBuilder sb = new StringBuilder("[GROUP MEMBERS — use this to personalise responses]\n");
-
-        for (MemberProfile p : profiles) {
+        for (MemberProfile p : toRender) {
             sb.append("- ").append(p.getName());
-
             if (p.getTraits() != null && !p.getTraits().isBlank())
                 sb.append(": ").append(p.getTraits());
             if (p.getBotAttitude() != null && !p.getBotAttitude().isBlank())
@@ -123,10 +178,8 @@ public class MemberKnowledgeService {
                         .collect(Collectors.joining(", "));
                 sb.append(" | Examples: ").append(samples);
             }
-
             sb.append("\n");
         }
-
         sb.append("[END GROUP MEMBERS]");
         return sb.toString();
     }
@@ -169,6 +222,14 @@ public class MemberKnowledgeService {
     @Transactional(readOnly = true)
     public KnowledgeContext buildKnowledgeContext(Long groupId) {
         return new KnowledgeContext(buildMemberBlock(groupId), buildLoreBlock(groupId));
+    }
+
+    @Transactional(readOnly = true)
+    public KnowledgeContext buildKnowledgeContextForParticipants(Long groupId, Set<String> recentUsernames) {
+        return new KnowledgeContext(
+                buildMemberBlockForParticipants(groupId, recentUsernames),
+                buildLoreBlock(groupId)
+        );
     }
 
 
