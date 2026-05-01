@@ -172,9 +172,9 @@ public class GeminiService {
                 if (prompt > 0 || output > 0) {
                     SubscriptionPlan plan = resolvePlan(groupId, ctx);
                     String keyHash = keyPool.keyHashFor(client);
-                    tokenUsageTracker.recordUsage(keyHash, groupId, botId, plan, prompt, output);
-                    log.debug("[Gemini] Tokens — prompt={} output={} group={} bot={}",
-                            prompt, output, groupId, botId);
+                    tokenUsageTracker.recordUsage(keyHash, model, groupId, botId, plan, prompt, output);
+                    log.debug("[Gemini] Tokens — model={} prompt={} output={} group={} bot={}",
+                            model, prompt, output, groupId, botId);
                 }
             });
 
@@ -236,19 +236,17 @@ public class GeminiService {
     }
 
     /**
-     * Low-level Gemini call for background services (ConversationStateService,
-     * KnowledgeUpdateService, MoodUpdateService) that build their own prompts.
-     * Routes through the shared keyPool so the circuit breaker and RPM tracking apply,
-     * but skips token budget enforcement (background calls use null scope).
+     * Low-level Gemini call for background services.
+     * Now accepts optional groupId/botId so background lite-model calls
+     * (ConversationStateService, KnowledgeUpdateService, MoodUpdateService)
+     * are counted in per-scope token totals for accurate dashboard display.
      *
-     * @param model   model ID to use
-     * @param prompt  the full prompt string
-     * @param config  pre-built GenerateContentConfig (with schema etc.)
-     * @return the raw response, or null if circuit breaker is open
+     * Background calls use BACKGROUND priority — they don't compete with user replies.
+     * They are NOT subject to budget cooldown enforcement (null plan passed to recordUsage).
      */
     public GenerateContentResponse callBackground(String model, String prompt,
-                                                  GenerateContentConfig config) {
-        // Don't let background classifiers consume tokens that block user replies
+                                                  GenerateContentConfig config,
+                                                  Long groupId, Long botId) {
         if (!keyPool.circuitState().equals(GeminiCircuitBreaker.State.CLOSED)
                 && !keyPool.circuitState().equals(GeminiCircuitBreaker.State.HALF_OPEN)) {
             log.warn("[Gemini] Circuit breaker OPEN — skipping background call");
@@ -262,6 +260,18 @@ public class GeminiService {
                     .build());
             GenerateContentResponse response = client.models.generateContent(model, contents, config);
             keyPool.recordSuccess();
+
+            // Track tokens for display — no cooldown enforcement for background calls
+            response.usageMetadata().ifPresent(meta -> {
+                int p = meta.promptTokenCount().orElse(0);
+                int o = meta.candidatesTokenCount().orElse(0);
+                if (p > 0 || o > 0) {
+                    String keyHash = keyPool.keyHashFor(client);
+                    // Pass null plan so budget check is skipped in recordUsage
+                    tokenUsageTracker.recordUsage(keyHash, model, groupId, botId, null, p, o);
+                }
+            });
+
             return response;
         } catch (Exception e) {
             if (isRateLimitError(e)) {
@@ -275,6 +285,12 @@ public class GeminiService {
         } finally {
             keyPool.release(client);
         }
+    }
+
+    /** Backward-compat overload for callers that don't have scope context. */
+    public GenerateContentResponse callBackground(String model, String prompt,
+                                                  GenerateContentConfig config) {
+        return callBackground(model, prompt, config, null, null);
     }
 
     private GenerateContentConfig buildConfig(String systemPrompt) {

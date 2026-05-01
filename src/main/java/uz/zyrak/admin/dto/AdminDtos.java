@@ -48,7 +48,51 @@ public final class AdminDtos {
             long backOffRemainingMs,
             long promptTokens24h,
             long outputTokens24h,
-            String circuitState
+            String circuitState,
+            List<ModelUsageDto> modelBreakdown,
+            double totalCostUsd24h
+    ) {
+    }
+
+    public record ModelUsageDto(
+            String modelId,
+            long promptTokens,
+            long outputTokens,
+            long searchTokens,
+            int callCount,
+            double estimatedCostUsd
+    ) {
+    }
+
+    public record ApiKeyDetailDto(
+            String keyHash,
+            long rpm,
+            int rpmLimit,
+            int inFlight,
+            boolean backingOff,
+            long backOffRemainingMs,
+            String circuitState,
+            List<ModelUsageDto> modelBreakdown,
+            double totalCostUsd24h,
+            double projectedCostUsdMonth
+    ) {
+    }
+
+    public record CreditDayDto(
+            String date,
+            long promptTokens,
+            long outputTokens,
+            long searchTokens,
+            int callCount,
+            double costUsd
+    ) {
+    }
+
+    public record CreditUsageDto(
+            List<CreditDayDto> days,
+            double totalCostUsd,
+            double avgDailyCostUsd,
+            double projectedMonthlyUsd
     ) {
     }
 

@@ -13,8 +13,7 @@ import uz.zyrak.admin.dto.AdminDtos.PlatformSummaryDto;
 import uz.zyrak.admin.dto.AdminDtos.TopOwnerDto;
 import uz.zyrak.admin.subscription.SubscriptionRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
-import uz.zyrak.gemini.GeminiKeyPool;
-import uz.zyrak.gemini.TokenUsageTracker;
+import uz.zyrak.admin.analytics.TokenUsageAnalyticsService;
 import uz.zyrak.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
@@ -33,8 +32,7 @@ public class PlatformAnalyticsService {
     private final RegisteredBotRepository botRepo;
     private final BotInteractionRepository interactionRepo;
     private final MemberProfileRepository memberProfileRepo;
-    private final GeminiKeyPool geminiKeyPool;
-    private final TokenUsageTracker tokenUsageTracker;
+    private final TokenUsageAnalyticsService tokenUsageAnalyticsService;
 
     @Transactional(readOnly = true)
     @Cacheable("platform-summary")
@@ -89,13 +87,8 @@ public class PlatformAnalyticsService {
         // Top owners
         List<TopOwnerDto> topOwners = buildTopOwners();
 
-        // Gemini key pool live status
-        List<KeyStatDto> geminiKeys = geminiKeyPool.getKeyStatuses(tokenUsageTracker).stream()
-                .map(s -> new KeyStatDto(
-                        s.keyHash(), s.rpm(), s.rpmLimit(), s.inFlight(),
-                        s.backingOff(), s.backOffRemainingMs(),
-                        s.promptTokens24h(), s.outputTokens24h(), s.circuitState()))
-                .toList();
+        // Gemini key pool status — now served from DB + live memory via TokenUsageAnalyticsService
+        List<KeyStatDto> geminiKeys = tokenUsageAnalyticsService.getKeyStats();
 
         return new PlatformSummaryDto(
                 totalOwners, newOwnersLast7d, newOwnersLast30d,

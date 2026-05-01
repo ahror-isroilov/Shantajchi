@@ -159,8 +159,6 @@ public class GeminiKeyPool {
                 slot.inFlight(),
                 slot.isBackingOff(),
                 slot.backOffRemainingMs(),
-                tokenTracker.getKeyPromptTokens(slot.keyHash()),
-                tokenTracker.getKeyOutputTokens(slot.keyHash()),
                 circuit
         )).toList();
     }
@@ -172,8 +170,6 @@ public class GeminiKeyPool {
             int inFlight,
             boolean backingOff,
             long backOffRemainingMs,
-            long promptTokens24h,
-            long outputTokens24h,
             String circuitState
     ) {}
 

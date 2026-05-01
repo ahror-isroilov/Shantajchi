@@ -5,13 +5,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos;
-import uz.zyrak.gemini.GeminiKeyPool;
-import uz.zyrak.gemini.TokenUsageTracker;
 
 import java.util.List;
 
@@ -22,8 +18,7 @@ public class AnalyticsController {
 
     private final AnalyticsService analyticsService;
     private final PlatformAnalyticsService platformAnalyticsService;
-    private final GeminiKeyPool geminiKeyPool;
-    private final TokenUsageTracker tokenUsageTracker;
+    private final TokenUsageAnalyticsService tokenUsageAnalyticsService;
 
     @GetMapping("/summary")
     public ResponseEntity<AdminDtos.AnalyticsSummaryDto> summary(
@@ -39,17 +34,34 @@ public class AnalyticsController {
 
     /**
      * GET /api/admin/analytics/gemini-keys
-     * SUPER_ADMIN only. Live snapshot of all API key statuses — no DB hit, pure Redis + memory.
-     * Suitable for polling every 5-10 seconds on the dashboard.
+     * Live snapshot — RPM, in-flight, circuit state + today's token totals from DB.
+     * Suitable for polling every 5-10s.
      */
     @GetMapping("/gemini-keys")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<AdminDtos.KeyStatDto>> geminiKeys() {
-        List<AdminDtos.KeyStatDto> stats = geminiKeyPool.getKeyStatuses(tokenUsageTracker).stream()
-                .map(s -> new AdminDtos.KeyStatDto(
-                        s.keyHash(), s.rpm(), s.rpmLimit(), s.inFlight(),
-                        s.backingOff(), s.backOffRemainingMs(),
-                        s.promptTokens24h(), s.outputTokens24h(), s.circuitState()))
-                .toList();
-        return ResponseEntity.ok(stats);
-    }}
+        return ResponseEntity.ok(tokenUsageAnalyticsService.getKeyStats());
+    }
+
+    /**
+     * GET /api/admin/analytics/gemini-keys/detail
+     * Full per-key, per-model breakdown with USD cost estimates.
+     */
+    @GetMapping("/gemini-keys/detail")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<AdminDtos.ApiKeyDetailDto>> geminiKeyDetail() {
+        return ResponseEntity.ok(tokenUsageAnalyticsService.getKeyDetails());
+    }
+
+    /**
+     * GET /api/admin/analytics/credit-usage?days=30
+     * Daily credit spend history. Defaults to last 30 days.
+     */
+    @GetMapping("/credit-usage")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<AdminDtos.CreditUsageDto> creditUsage(
+            @RequestParam(defaultValue = "30") int days) {
+        int clampedDays = Math.clamp(days, 1, 90);
+        return ResponseEntity.ok(tokenUsageAnalyticsService.getCreditUsage(clampedDays));
+    }
+}
