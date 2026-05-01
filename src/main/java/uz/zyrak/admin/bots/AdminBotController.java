@@ -9,8 +9,12 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos.*;
+import uz.zyrak.telegram.managed.PendingBotNotifier;
+import uz.zyrak.telegram.managed.ManagedBotRegistrationService;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/admin/bots")
@@ -18,6 +22,8 @@ import java.util.List;
 public class AdminBotController {
 
     private final AdminBotService botService;
+    private final ManagedBotRegistrationService managedBotRegistrationService;
+    private final PendingBotNotifier pendingBotNotifier;
 
     @GetMapping
     public ResponseEntity<List<RegisteredBotDto>> listBots(
@@ -39,6 +45,52 @@ public class AdminBotController {
             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(botService.register(request, principal));
+    }
+
+    /**
+     * Returns a Telegram deep link that opens the native managed-bot creation UI.
+     * Also creates a pending slot in Redis keyed to the caller's Telegram user ID.
+     *
+     * The frontend should open the returned link (via Telegram.WebApp.openTelegramLink
+     * or a regular window.open), then poll /pending/{pendingId} until the bot is ready.
+     *
+     * Requires the admin account to have a linked Telegram ID (logged in via Telegram Login).
+     */
+    @GetMapping("/managed-creation-link")
+    public ResponseEntity<Map<String, String>> getManagedCreationLink(
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        Long telegramId = principal.getTelegramId();
+        if (telegramId == null) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Your account does not have a linked Telegram ID. " +
+                            "Log in via Telegram Login first."));
+        }
+
+        String pendingId = pendingBotNotifier.createPending(telegramId);
+        String link = managedBotRegistrationService.buildCreationLink(
+                botService.getManagerBotUsername(), telegramId);
+
+        return ResponseEntity.ok(Map.of(
+                "link", link,
+                "pendingId", pendingId
+        ));
+    }
+
+    /**
+     * Polls for the result of a pending managed bot creation.
+     * Returns { "status": "ready", "botId": 123 } when complete,
+     * or { "status": "pending" } while still waiting.
+     * Returns 404 if the pendingId is expired or was never created.
+     */
+    @GetMapping("/pending/{pendingId}")
+    public ResponseEntity<Map<String, Object>> pollPending(
+            @PathVariable String pendingId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        Optional<Long> botId = pendingBotNotifier.pollResult(pendingId);
+        if (botId.isPresent()) {
+            return ResponseEntity.ok(Map.of("status", "ready", "botId", botId.get()));
+        }
+        return ResponseEntity.ok(Map.of("status", "pending"));
     }
 
     @PutMapping("/{botId}")

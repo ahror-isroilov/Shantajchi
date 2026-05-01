@@ -158,6 +158,76 @@ public class BotRegistryService {
         return bot;
     }
 
+    /**
+     * Registers a bot that was created via the Telegram Managed Bots flow (Bot API 9.6).
+     * The token is already fetched from Telegram — no manual paste needed.
+     *
+     * If a row already exists for this bot (token rotation scenario), only the token is
+     * updated and the webhook re-registered. Everything else is preserved.
+     *
+     * @param ownerId           Zyrak admin account ID
+     * @param plainToken        token fetched via getManagedBotToken
+     * @param telegramBotId     the managed bot's Telegram user ID (from ManagedBotUpdated)
+     * @param creatorTelegramId Telegram user ID of the admin who created the bot
+     * @param personaTemplate   default persona (owner can change later)
+     */
+    @Transactional
+    public RegisteredBot registerManaged(Long ownerId, String plainToken,
+                                         Long telegramBotId, Long creatorTelegramId,
+                                         PersonaTemplate personaTemplate) {
+        TelegramClient tempClient = new OkHttpTelegramClient(plainToken);
+        BotIdentity identity = verifier.validateToken(tempClient);
+        if (identity == null) {
+            throw new IllegalArgumentException(
+                    "getManagedBotToken returned an invalid token for telegramBotId=" + telegramBotId);
+        }
+
+        String encToken = encryption.encrypt(plainToken);
+
+        Optional<RegisteredBot> existing = botRepo.findByBotUsername(identity.username());
+        if (existing.isPresent()) {
+            // Token rotation — update token and re-register webhook. Preserve everything else.
+            RegisteredBot bot = existing.get();
+            bot.setBotTokenEnc(encToken);
+            bot.setActive(true);
+            if (bot.getWebhookSecret() == null) {
+                bot.setWebhookSecret(generateWebhookSecret());
+            }
+            bot = botRepo.save(bot);
+
+            registerWebhook(tempClient, bot.getWebhookSecret(), identity.username());
+            clientCache.put(bot.getId(), tempClient);
+
+            log.info("[BotRegistry] Managed token rotated @{} (id={}) ownerId={}",
+                    identity.username(), bot.getId(), ownerId);
+            return bot;
+        }
+
+        // Fresh managed bot creation — no webhook ownership check needed since
+        // @zyrakuzbot is the manager and Telegram issued the token to us.
+        String secret = generateWebhookSecret();
+        RegisteredBot bot = RegisteredBot.builder()
+                .ownerId(ownerId)
+                .botTokenEnc(encToken)
+                .botUsername(identity.username())
+                .botName(identity.firstName())
+                .webhookSecret(secret)
+                .personaTemplate(personaTemplate != null ? personaTemplate : PersonaTemplate.BUSINESS_ASSISTANT)
+                .managedBotSource(true)
+                .telegramCreatorId(creatorTelegramId)
+                .active(true)
+                .build();
+        bot = botRepo.save(bot);
+
+        registerWebhook(tempClient, secret, identity.username());
+        clientCache.put(bot.getId(), tempClient);
+
+        log.info("[BotRegistry] Managed bot registered @{} (id={}) persona={} ownerId={} creatorTelegramId={}",
+                identity.username(), bot.getId(), bot.getPersonaTemplate(), ownerId, creatorTelegramId);
+        notifyRegistered(ownerId, bot);
+        return bot;
+    }
+
     @Transactional
     public void deactivate(Long botId, Long ownerId) {
         RegisteredBot bot = requireOwnedBot(botId, ownerId);

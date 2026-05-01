@@ -34,6 +34,11 @@ public class AdminBotService {
     private final PersonaGenerationService personaGenerationService;
     private final TokenUsageTracker tokenUsageTracker;
 
+    @org.springframework.beans.factory.annotation.Value("${bot.telegram.username}")
+    private String managerBotUsername;
+
+    public String getManagerBotUsername() { return managerBotUsername; }
+
     // List
 
     @Transactional(readOnly = true)

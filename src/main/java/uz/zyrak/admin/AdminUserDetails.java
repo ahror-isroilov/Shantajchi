@@ -86,4 +86,5 @@ public class AdminUserDetails implements UserDetails {
     public boolean isOwner() {
         return role == AdminRole.OWNER;
     }
+
 }

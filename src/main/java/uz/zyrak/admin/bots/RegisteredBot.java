@@ -96,6 +96,13 @@ public class RegisteredBot {
     @Builder.Default
     private boolean dmRepliesEnabled = false;
 
+    @Column(name = "managed_bot_source", nullable = false)
+    @Builder.Default
+    private boolean managedBotSource = false;
+
+    @Column(name = "telegram_creator_id")
+    private Long telegramCreatorId;
+
     @Column(name = "active", nullable = false)
     @Builder.Default
     private boolean active = true;
