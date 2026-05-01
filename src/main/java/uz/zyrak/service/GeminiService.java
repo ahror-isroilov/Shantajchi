@@ -73,6 +73,26 @@ public class GeminiService {
                 () -> callGemini(modelId, contents, buildConfig(systemPrompt), groupId, botId, ctx), executor);
     }
 
+    /**
+     * Generates a reply for a private DM conversation with a white-label business bot.
+     * Uses assembleForDm which injects a private-chat context marker and skips group-only blocks.
+     * The userId serves as both the scope identifier and the context-buffer key.
+     */
+    public CompletableFuture<String> generateDmReply(Long userId, String senderName,
+                                                     String userMessage, BotContext ctx) {
+        log.info("[Gemini] DM reply. userId={} sender={} bot=@{}", userId, senderName, ctx != null ? ctx.botUsername() : "?");
+        Long botId = ctx != null ? ctx.registeredBotId() : null;
+        // DMs use botId for budget enforcement; no groupId in private chats.
+        checkCooldown(null, botId);
+        String systemPrompt = contextAssembly.assembleForDm(userId, senderName, userMessage, ctx);
+        List<Content> contents = List.of(Content.builder()
+                .role("user")
+                .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
+                .build());
+        return CompletableFuture.supplyAsync(
+                () -> callGemini(modelId, contents, buildConfig(systemPrompt), null, botId, ctx), executor);
+    }
+
     public CompletableFuture<String> generateReplyWithVideo(Long groupId, String chatId,
                                                             String senderName, Long senderId,
                                                             String userMessage, String youtubeUrl,

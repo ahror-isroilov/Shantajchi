@@ -38,16 +38,34 @@ public class BotMoodService {
     @Transactional(readOnly = true)
     public String buildMoodBlock(Long groupId) {
         BotMood mood = getMood(groupId);
-        String energyDescription = describeEnergy(mood.getEnergy());
-        String reasonLine = (mood.getReason() != null && !mood.getReason().isBlank())
-                ? "\nNote: " + mood.getReason()
-                : "";
-        return """
-                [BOT CURRENT STATE]
-                Mood: %s
-                Energy: %d/100 (%s)%s
-                [END BOT STATE]
-                """.formatted(mood.getMood(), mood.getEnergy(), energyDescription, reasonLine);
+        String voiceLine = moodToInternalVoice(mood.getMood(), mood.getEnergy(), mood.getReason());
+        return "[HOW YOU FEEL RIGHT NOW]\n" + voiceLine + "\n[END]";    }
+
+    private String moodToInternalVoice(String moodStr, int energy, String reason) {
+        String context = (reason != null && !reason.isBlank()) ? " " + reason.trim() : "";
+
+        return switch (moodStr) {
+            case MOOD_AMUSED -> energy >= 70
+                    ? "Chat's actually entertaining right now. Do they even realize it? Funny." + context
+                    : "Something landed. Slightly amused.";
+            case MOOD_ENGAGED -> energy >= 70
+                    ? "Actually want to talk right now. Topic's interesting, people are too." + context
+                    : "Interested, but not jumping at everything.";
+            case MOOD_BORED -> energy <= 30
+                    ? "Bored. Same thing, same thing. Could reply, could not." + context
+                    : "Slightly bored but not completely checked out.";
+            case MOOD_ANNOYED -> energy <= 40
+                    ? "This chat is getting on my nerves a bit. You know the type of conversation. Yeah." + context
+                    : "Mildly irritated but keeping it together.";
+            case MOOD_TIRED -> energy <= 25
+                    ? "Tired. Late. Eyes heavy." + context
+                    : "A bit worn out. Not writing much right now.";
+            default -> energy >= 70
+                    ? "Normal. Nothing much happening." + context
+                    : energy <= 30
+                      ? "Slightly low. Something interesting would be good right now."
+                      : "Regular state.";
+        };
     }
 
     @Transactional
@@ -95,11 +113,5 @@ public class BotMoodService {
         return fallback;
     }
 
-    private String describeEnergy(int energy) {
-        if (energy >= 80) return "very active";
-        if (energy >= 60) return "normal";
-        if (energy >= 40) return "a bit low";
-        if (energy >= 20) return "tired";
-        return "almost checked out";
-    }
+
 }

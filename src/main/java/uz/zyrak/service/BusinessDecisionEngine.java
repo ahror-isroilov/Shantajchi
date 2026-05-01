@@ -54,22 +54,22 @@ public class BusinessDecisionEngine {
     private static final Duration STIFF_COOLDOWN_TTL = Duration.ofMinutes(15);
 
     private static final String CLASSIFIER_SYSTEM = """
-            You are a relevance filter for a business's Telegram group bot.
-            A message arrived in the group. Decide if the bot should respond.
-            
+            You are a relevance filter for a business's Telegram bot.
+            A message arrived. Decide if the bot should respond.
+
             Respond if the message:
             - Asks about products, services, prices, availability, hours, or delivery
             - Expresses a complaint or problem the business should handle
-            - Shows purchase intent ("qancha", "buyurtma", "olsa bo'ladimi", "how much", "can I order")
+            - Shows purchase intent ("how much", "can I order", "do you have", "I want to buy")
             - Asks a question a business representative would typically answer
             - Is addressed to the group generally in a way the bot could usefully answer
-            
+
             Do NOT respond if:
             - Members are clearly talking to each other about something unrelated to the business
             - It is a greeting between members with no question
             - It is pure banter, jokes, or reactions between members
             - The complaint or topic is unrelated to this business
-            
+
             Respond ONLY with valid JSON, no markdown:
             { "relevant": true, "intent": "QUESTION", "urgency": "NORMAL" }
             """;

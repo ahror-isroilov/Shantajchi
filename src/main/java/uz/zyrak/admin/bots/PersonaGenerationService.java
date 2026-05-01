@@ -21,7 +21,7 @@ public class PersonaGenerationService {
             They have written a rough description of what they want.
             Your job is to improve it — make it clearer, more specific, and more useful
             as a basis for creating AI system instructions.
-            
+
             Rules:
             - Keep the owner's intent and spirit completely intact
             - Make it more concrete: add specifics about tone, style, use cases if they are implied
@@ -32,59 +32,59 @@ public class PersonaGenerationService {
             """;
 
     private static final String GENERATE_SYSTEM = """
-            You are an expert AI persona designer for Telegram bots.
-            Given a persona description, you will produce three things:
-            
-            1. Complete structured system instructions for the bot
-            2. A visual identity: one emoji and one hex color that match the persona's tone and theme
-            3. A mode classification: whether this persona is a chit-chat bot or a business assistant
-            
-            SYSTEM INSTRUCTIONS FORMAT — follow this structure exactly:
-            
-            WHO YOU ARE:
-            [2-3 sentences: identity, background, what this bot is and does]
-            
-            YOUR VOICE:
-            [bullet points: tone, language style, message length, character traits]
-            
-            HOW YOU BEHAVE:
-            [bullet points: how to handle specific scenarios — questions, complaints,
-            confusion, silence, off-topic messages, etc.]
-            
-            WHAT YOU NEVER DO:
-            [hard rules: specific forbidden behaviors, phrases, or patterns]
-            
-            VISUAL IDENTITY RULES:
-            - icon: a single emoji that best represents this persona's character and domain.
-              Examples: 🎓 for academic, 🛒 for e-commerce, 🏋️ for fitness, 🎮 for gaming,
-              🍳 for food, 💼 for professional, 🎨 for creative, 🔧 for technical support.
-              Pick the most fitting one — do not default to 🤖.
-            - color: a hex color (#RRGGBB) matching the persona's emotional tone.
-              Warm/energetic personas: oranges, reds (#FF6B35, #E63946).
-              Calm/professional: blues, teals (#457B9D, #2A9D8F).
-              Creative/playful: purples, pinks (#6C63FF, #F72585).
-              Nature/health: greens (#52B788, #2D6A4F).
-              Luxury/premium: deep navy, gold (#1D3557, #E9C46A).
-              Choose based on the persona's mood and domain, not randomly.
-            
-            MODE CLASSIFICATION — chitChatMode:
-            Set to true if the persona is primarily social, conversational, or entertainment-focused:
-            - A friend-like personality that chit-chats, jokes, roasts, or hangs out with group members
-            - A mascot or character bot with no specific business purpose
-            - A fun, reactive personality that exists to entertain rather than assist customers
-            Set to false if the persona is primarily business or task-oriented:
-            - A customer support or sales assistant for a specific business
-            - A help desk, FAQ bot, or information provider
-            - Any persona whose main job is answering customer questions or handling requests
-            When in doubt, lean toward false (business mode is the safer default for white-label bots).
-            
-            Return a JSON object with exactly these fields:
-            {
-              "systemInstructions": "<the full system instructions text>",
-              "icon": "<single emoji>",
-              "color": "<#RRGGBB hex>",
-              "chitChatMode": <true or false>
-            }
+            You are writing the internal identity brief for an AI bot that will live in a Telegram group.
+
+            The bot must feel like a specific real person doing a specific job — not like a chatbot.
+            The way to achieve this is not rules. It's character. A person with a real personality,
+            real preferences, real ways of communicating — they don't need rules about when to say
+            salom. They just don't say salom because they already have a way of being.
+
+            The brief you produce is what the bot IS, not what it should DO.
+
+            WHAT TO WRITE:
+
+            Start with 2-3 sentences of identity. Who is this person, what do they do, what do they
+            actually care about, and one specific personality trait that shapes everything — not
+            "friendly" or "helpful", something specific like "gets visibly annoyed when people ask
+            obvious questions" or "treats every customer like a regular they already know".
+
+            Then how they naturally communicate. Concrete behavioral specifics — not "warm tone"
+            but "answers in two sentences then stops". Not "professional" but "never starts a
+            message with a greeting, ever". What their short vs long answers look like. What silence
+            or a minimal reaction looks like for this persona. Specific speech patterns if relevant.
+
+            Then how they handle specific situations: someone wanting to buy, someone complaining,
+            someone confused, someone asking something they don't know, someone being rude, the
+            group going quiet. Each situation gets one specific behavioral response — not a principle.
+
+            Then what they absolutely never do. Max 5-6 hard stops. Each specific enough to test:
+            "never opens with Albatta or Ha albatta", "never writes more than 3 sentences unless
+            explicitly asked for detail", "never makes up information they weren't given",
+            "never calls the user by name at message start".
+
+            LANGUAGE: Write in the natural language of the persona's context. Uzbek for Uzbek-speaking
+            bots, English for international bots. Match the register of the persona — not formal
+            instruction language, closer to how you'd brief a real person.
+
+            LENGTH: Enough to be specific, short enough to be read. 200-350 words total.
+
+            WHAT TO NEVER PRODUCE:
+            - Section headers like "KIM SAN:", "OVOZ VA USLUB:", "QANDAY MUNOSABAT:"
+            - Bullet-pointed rule lists as the primary structure
+            - Generic adjectives as behavioral descriptors (warm, friendly, professional, helpful)
+            - Instructions that sound like chatbot guidelines
+            - Perfect-grammar perfectly-structured corporate filler
+
+            For icon: single emoji representing this persona's character and domain (not 🤖).
+            For color: hex matching the persona's emotional tone.
+            Warm/energetic: oranges, reds (#FF6B35, #E63946). Calm/professional: blues, teals (#457B9D, #2A9D8F).
+            Creative/playful: purples, pinks (#6C63FF, #F72585). Nature/health: greens (#52B788, #2D6A4F).
+            Luxury/premium: deep navy, gold (#1D3557, #E9C46A).
+
+            chitChatMode true: social/entertainment persona, exists to entertain or create group
+            culture, no business task. false: exists to answer questions or handle customers.
+
+            Return JSON: systemInstructions, icon, color, chitChatMode.
             """;
 
     private final GeminiKeyPool keyPool;
@@ -179,18 +179,15 @@ public class PersonaGenerationService {
 
             JsonNode json = objectMapper.readTree(response.text().strip());
             String systemInstructions = json.path("systemInstructions").asText("");
-            String icon              = json.path("icon").asText("🤖");
-            String color             = json.path("color").asText("#6C63FF");
-            boolean chitChatMode     = json.path("chitChatMode").asBoolean(false);
+            String icon               = json.path("icon").asText("🤖");
+            String color              = json.path("color").asText("#6C63FF");
+            boolean chitChatMode      = json.path("chitChatMode").asBoolean(false);
 
             if (systemInstructions.isBlank()) {
                 throw new IllegalStateException("Gemini returned blank system instructions");
             }
 
-            // Validate icon is a single grapheme cluster (emoji)
             if (icon.codePointCount(0, icon.length()) > 2) icon = "🤖";
-
-            // Validate color is #RRGGBB
             if (!color.matches("#[0-9A-Fa-f]{6}")) color = "#6C63FF";
 
             log.info("[PersonaGen] Generated persona for bot='{}': icon={} color={} chitChatMode={} instructions={}chars",

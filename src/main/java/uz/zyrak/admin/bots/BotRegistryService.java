@@ -89,6 +89,10 @@ public class BotRegistryService {
                 .map(bot -> toBotContext(bot, bot.getGroupId()));
     }
 
+    public Optional<RegisteredBot> findById(Long registeredBotId) {
+        return botRepo.findById(registeredBotId);
+    }
+
 
     @Transactional
     public RegisteredBot register(Long ownerId, String plainToken,

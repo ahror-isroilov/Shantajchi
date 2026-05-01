@@ -92,6 +92,10 @@ public class RegisteredBot {
     @Column(name = "last_verified_at")
     private OffsetDateTime lastVerifiedAt;
 
+    @Column(name = "dm_replies_enabled", nullable = false)
+    @Builder.Default
+    private boolean dmRepliesEnabled = false;
+
     @Column(name = "active", nullable = false)
     @Builder.Default
     private boolean active = true;

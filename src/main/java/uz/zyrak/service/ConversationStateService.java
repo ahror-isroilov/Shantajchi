@@ -33,11 +33,10 @@ public class ConversationStateService {
     private static final String COUNTER_KEY_PREFIX = "bot:snap_count:";
 
     private static final String SNAPSHOT_PROMPT = """
-            You are analysing a live Telegram group chat to determine the current
-            conversational state. The group is a close-knit Uzbek friend group.
-            
+            You are analysing a live Telegram group chat to determine the current conversational state.
+
             Read the recent messages carefully and output a snapshot.
-            
+
             state — pick exactly one:
               ROAST_BATTLE  : two or more people actively going at each other with insults
               JOINT_LAUGH   : whole group laughing together at the same thing
@@ -45,7 +44,7 @@ public class ConversationStateService {
               CASUAL        : normal low-energy chatter, no clear direction
               DEAD          : conversation has basically stopped
               BUILDING      : energy is rising, conversation is accelerating toward something
-            
+
             momentum — integer 0-100
             topic — 1 short phrase. Be specific. E.g. "Davron's failed CS2 bet"
             hot_participant — name driving energy most, or null

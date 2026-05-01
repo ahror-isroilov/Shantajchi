@@ -25,6 +25,7 @@ public enum SubscriptionPlan {
         return this == FREE ? 30 : -1;
     }
 
+    public boolean canUseDmReplies()     { return this == BUSINESS || this == ENTERPRISE; }
     public boolean canUseDirectives()    { return this != FREE; }
     public boolean canUsePersonaTypes()  { return this == BUSINESS || this == ENTERPRISE; }
     public boolean canUseCustomPersona() { return this == ENTERPRISE; }

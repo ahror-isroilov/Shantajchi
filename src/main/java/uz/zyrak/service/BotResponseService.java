@@ -133,6 +133,49 @@ public class BotResponseService {
     }
 
     /**
+     * Handles a direct reply in a private DM conversation with a white-label business bot.
+     * Uses generateDmReply which assembles DM-aware context (no group-size block, private chat marker).
+     * The chatId is the user's own Telegram ID (positive number).
+     */
+    public void handleDirectDmReply(Message incomingMsg, BotContext ctx) {
+        Long userId = incomingMsg.getChatId();
+        String chatIdStr = userId.toString();
+        String senderName = resolveSenderName(incomingMsg);
+        String text = incomingMsg.getText();
+        TelegramClient client = resolveClient(ctx);
+        String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
+
+        log.info("[BotResponse] DM reply. userId={} sender={} bot=@{}", userId, senderName,
+                ctx != null ? ctx.botUsername() : "?");
+        sendChatAction(chatIdStr, client);
+
+        geminiService.generateDmReply(userId, senderName, text, ctx)
+                .thenAccept(reply -> {
+                    if (reply == null || reply.isBlank()) return;
+                    sendText(chatIdStr, reply, incomingMsg.getMessageId(), client, effectiveBotName);
+
+                    if (ctx != null && ctx.registeredBotId() != null && text != null && !text.isBlank()) {
+                        interactionClassifier.classifyAndSave(
+                                ctx.registeredBotId(), null, userId, senderName,
+                                text, reply, (long) incomingMsg.getMessageId(), null);
+                    }
+                })
+                .exceptionally(ex -> {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    if (cause instanceof TokenBudgetExceededException tbe) {
+                        log.warn("[BotResponse] Token budget exceeded for DM userId={}", userId);
+                        return null;
+                    }
+                    if (cause instanceof GeminiUnavailableException) {
+                        log.warn("[BotResponse] Gemini unavailable, skipping DM reply for userId={}", userId);
+                        return null;
+                    }
+                    log.error("[BotResponse] generateDmReply failed. userId={}: {}", userId, ex.getMessage());
+                    return null;
+                });
+    }
+
+    /**
      * Generates and sends a dynamic cutoff notice to a user who crossed the chit-chat threshold
      * on a white-label bot. The reply is produced through the normal assembly pipeline so it
      * comes out in the bot's configured voice, business name, and escalation contact.

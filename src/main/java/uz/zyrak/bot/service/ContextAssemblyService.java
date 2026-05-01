@@ -61,7 +61,14 @@ public class ContextAssemblyService {
     public String assembleForReply(Long groupId, String chatId,
                                    String senderName, Long senderId,
                                    String customerQuery, BotContext ctx) {
-        return assemble(groupId, chatId, null, null, null, senderName, senderId, customerQuery, ctx);
+        return assemble(groupId, chatId, null, null, null, senderName, senderId, customerQuery, ctx, false);
+    }
+
+    @Transactional(readOnly = true)
+    public String assembleForDm(Long userId, String senderName, String customerQuery, BotContext ctx) {
+        // chatId is the user's own ID — use it as both groupId placeholder and buffer key.
+        // groupId is null (no group entity for DMs); context buffer keyed on userId string.
+        return assemble(null, String.valueOf(userId), null, null, null, senderName, userId, customerQuery, ctx, true);
     }
 
     @Transactional(readOnly = true)
@@ -69,14 +76,14 @@ public class ContextAssemblyService {
                                        TriggerReason reason,
                                        ConversationState state,
                                        BotContext ctx) {
-        return assemble(groupId, chatId, reason, state, null, null, null, null, ctx);
+        return assemble(groupId, chatId, reason, state, null, null, null, null, ctx, false);
     }
 
     @Transactional(readOnly = true)
     public String assembleForMimicReply(Long groupId, String chatId,
                                         String mimicTarget,
                                         BotContext ctx) {
-        return assemble(groupId, chatId, null, null, mimicTarget, null, null, null, ctx);
+        return assemble(groupId, chatId, null, null, mimicTarget, null, null, null, ctx, false);
     }
 
     private String assemble(Long groupId, String chatId,
@@ -86,24 +93,28 @@ public class ContextAssemblyService {
                             String senderName,
                             Long senderId,
                             String customerQuery,
-                            BotContext ctx) {
+                            BotContext ctx,
+                            boolean isDm) {
 
         boolean isBusiness = ctx != null && ctx.isBusinessPersona();
         StringJoiner sj = new StringJoiner("\n\n");
 
-        // 1. Temporal context — always first so the model is never confused about date/time
+        // 1. Temporal context
         sj.add(buildTemporalBlock());
 
-        // 2. System prompt — persona-aware
+        // 2. DM context marker — before system prompt so the model knows the channel
+        if (isDm) sj.add(buildDmContextBlock(senderName));
+
+        // 3. System prompt — persona-aware
         sj.add(resolveSystemPrompt(ctx));
 
-        // 3. Factual-honesty rules — overrides persona tone for fact-seeking questions
+        // 4. Search and factual rules — overrides persona for fact-seeking questions
         sj.add(buildFactualHonestyBlock());
 
-        // 4. Group context — size awareness and formatting guidance
-        if (!isBusiness) sj.add(buildGroupContextBlock(groupId));
+        // 5. Group context — size awareness and formatting guidance. Not applicable in DMs.
+        if (!isBusiness && !isDm) sj.add(buildGroupContextBlock(groupId));
 
-        // 5. Business context + knowledge base (business bots) OR owner directives (Zyrak)
+        // 5. Business knowledge OR owner directives
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
@@ -118,9 +129,7 @@ public class ContextAssemblyService {
             if (!directives.isBlank()) sj.add(directives);
         }
 
-        // 6. Member profiles — filtered to recent participants to bound prompt size.
-        // Extract usernames from the recent message buffer (format: "[Username]: message")
-        // so only active conversants are injected, not all 25+ members wholesale.
+        // 6. Member profiles — only recent participants to keep prompt size bounded
         List<String> recentMessages = contextBuffer.getRecentMessages(chatId, 20);
         Set<String> recentParticipants = recentMessages.stream()
                 .map(m -> {
@@ -136,10 +145,10 @@ public class ContextAssemblyService {
                 memberKnowledgeService.buildKnowledgeContextForParticipants(groupId, recentParticipants);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
-        // 7. Group lore — Zyrak only; business bots don't accumulate inside jokes
+        // 7. Group lore — Zyrak only
         if (!isBusiness && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 8. Bot mood — Zyrak only; business bots must always be consistently helpful
+        // 8. Bot mood — Zyrak only
         if (!isBusiness) {
             String mood = botMoodService.buildMoodBlock(groupId);
             if (!mood.isBlank()) sj.add(mood);
@@ -201,29 +210,42 @@ public class ContextAssemblyService {
         }
         if (ctx.personalityOverride() != null && !ctx.personalityOverride().isBlank()) {
             return templatePrompt + "\n\n[ADDITIONAL INSTRUCTIONS FROM OWNER]\n"
-                    + ctx.personalityOverride() + "\n[END ADDITIONAL INSTRUCTIONS]";
+                    + ctx.personalityOverride() + "\n[END]";
         }
         return templatePrompt;
     }
 
     private String buildStateBlock(ConversationState state) {
         if (state.state().equals("CASUAL") && state.momentum() == 0) return "";
+        String feel = stateToFeltMoment(state);
+        if (feel == null || feel.isBlank()) return "";
+        return "[WHAT'S HAPPENING IN THE CHAT RIGHT NOW]\n" + feel + "\n[END]";
+    }
 
-        StringBuilder sb = new StringBuilder("[CURRENT CONVERSATION STATE]\n");
-        sb.append("State: ").append(state.state()).append("\n");
-        sb.append("Momentum: ").append(state.momentum()).append("/100\n");
+    private String stateToFeltMoment(ConversationState state) {
+        String who = state.hotParticipant();
+        String topic = state.topic();
+        int m = state.momentum();
 
-        if (state.topic() != null && !state.topic().isBlank())
-            sb.append("Topic right now: ").append(state.topic()).append("\n");
-
-        if (state.hotParticipant() != null && !state.hotParticipant().isBlank())
-            sb.append("Driving the energy: ").append(state.hotParticipant()).append("\n");
-
-        if (state.joinReason() != null && !state.joinReason().isBlank())
-            sb.append("Why you should join: ").append(state.joinReason()).append("\n");
-
-        sb.append("[END CONVERSATION STATE]");
-        return sb.toString();
+        return switch (state.state()) {
+            case "ROAST_BATTLE" -> {
+                String base = m >= 70
+                        ? "It's going off." + (who != null ? " " + who + " won't let up." : "")
+                        : "There's a bit of a roast happening." + (who != null ? " " + who + " started it." : "");
+                yield base + (topic != null ? " Topic: " + topic + "." : "");
+            }
+            case "JOINT_LAUGH" -> "Everyone's laughing at the same thing." + (topic != null ? " About: " + topic + "." : "");
+            case "DEBATE" -> {
+                String base = "There's a real argument going." + (topic != null ? " About " + topic + "." : "");
+                yield who != null ? base + " " + who + " is driving it." : base;
+            }
+            case "BUILDING" -> {
+                String base = "Something is developing." + (m >= 70 ? " Energy is climbing." : "");
+                yield who != null ? base + " " + who + " is driving it." : base;
+            }
+            case "DEAD" -> "Chat has gone quiet.";
+            default -> null;
+        };
     }
 
     private String buildTaskInstruction(TriggerReason reason, ConversationState state,
@@ -232,14 +254,13 @@ public class ContextAssemblyService {
             return switch (reason) {
                 case SILENCE_WAKER -> """
                         [TASK]
-                        The group has been quiet. Start a light, relevant conversation — \
+                        The group has gone quiet. Say something useful — \
                         ask if anyone has questions, share a tip, or mention something \
-                        useful for the community. Keep it short and natural.
+                        relevant to the community. Keep it short and natural.
                         [END TASK]""";
                 case MESSAGE_COUNTER -> """
                         [TASK]
-                        Say something helpful and relevant to the group. \
-                        Keep it brief and on-brand.
+                        Say something helpful and relevant to the group. Brief and on-brand.
                         [END TASK]""";
                 default -> "";
             };
@@ -247,35 +268,34 @@ public class ContextAssemblyService {
 
         String instruction = switch (reason) {
             case DRAMA_HEAT -> """
-                    There is a roast or heated argument going on. \
-                    Jump in hard — pick a side, escalate it, or mock everyone equally. \
-                    1-2 sentences. Dark humor welcome. Stay in voice.""";
+                    There's a roast or heated argument happening. \
+                    Jump in — pick a side, escalate it, or mock everyone equally. \
+                    1-2 sentences. Dark humor is fine. Stay in voice.""";
 
             case JOINT_LAUGH -> """
                     The whole group is laughing together. \
-                    Add to the laugh — throw in a one-liner, pile on the joke, \
-                    or make it even more absurd. \
+                    Add to it — one-liner, pile on the joke, make it weirder. \
                     1 sentence max. Do NOT explain the joke.""";
 
             case BUILDING -> {
                 String extra = (state != null && state.hotParticipant() != null)
-                        ? " " + state.hotParticipant() + " is driving it — engage with them directly."
+                        ? " " + state.hotParticipant() + " is driving it — engage them directly."
                         : "";
-                yield "Conversation energy is building toward something." + extra
+                yield "Energy is building toward something." + extra
                         + " Jump in before it peaks. 1 sentence. Confident, sharp.";
             }
 
             case MESSAGE_COUNTER -> """
                     You feel like saying something. \
                     Drop a hot take, react to the last thing said, make an observation, \
-                    or just say something random and slightly unhinged. \
+                    or say something random and slightly unhinged. \
                     1 sentence max. Make it land or make it weird — both are fine.""";
 
             case BOREDOM_EXIT -> """
-                    You've been in this back-and-forth too long and you're done with it. \
-                    Don't address the argument at all. \
+                    You've been in this exchange long enough and you're done with it. \
+                    Do NOT address the argument. \
                     Change the subject with something from your own world — \
-                    read the group lore to understand what "your world" means in this group. \
+                    read the group lore to understand what that means here. \
                     1 sentence. Drop it naturally. Don't announce you're changing topics.""";
 
             case SILENCE_WAKER -> buildSilenceWakerInstruction();
@@ -283,53 +303,61 @@ public class ContextAssemblyService {
             default -> "Say something to the group. Make it count.";
         };
 
-        return "[TASK — what to do right now]\n" + instruction + "\n[END TASK]";
+        return "[TASK — WHAT TO DO RIGHT NOW]\n" + instruction + "\n[END TASK]";
     }
 
     private String buildSilenceWakerInstruction() {
-        // silence_hours is stored in Redis just before the waker fires by DecisionEngine
-        // We read it via the assembled context — it's a best-effort value
         return """
-                The group has gone quiet. Re-enter naturally — no opener, no "salom", \
-                no acknowledgment that it was quiet.
-                
-                IMPORTANT: Read the group lore block carefully before deciding what to say. \
+                The group has gone quiet. Re-enter naturally — no "salom", no "chat's been quiet", \
+                no acknowledgment that silence happened.
+
+                Read the group lore block carefully before deciding what to say. \
                 Your world in this group is defined by that lore. \
-                If this is a gaming group, your story involves games. \
-                If it's a work group, something work-adjacent. \
-                If it's a friend group, personal life. \
+                If it's a gaming group, your stories involve games. \
+                If it's a work group, work-adjacent. If it's a friend group, personal life. \
                 Never invent content that doesn't fit this group's world.
-                
-                Choose ONE of the following based on what feels right:
-                
+
+                Choose ONE of the following based on the moment:
+
                 Option A — Personal story (works for any silence duration):
                 Tell a short first-person story that actually happened to you recently. \
                 It must be complete: something was happening, a specific thing occurred, \
                 here is your reaction. \
-                2-3 sentences. Specific, felt real, not a setup for a question. \
+                2-3 sentences. Specific, feels real, not a setup for a question. \
                 The group can react or not — you're not fishing for a response. \
-                Example shape (adapt content to this group's world): \
-                "cs o'ynadim kecha, 14-0 yutib ketdim keyin internet o'chdi. \
-                ekranni sindirib yuborishimga sal qoldi 🗿"
-                
+                Shape example (adapt content to this group's world): \
+                "played cs last night, was up 14-0 then internet cut. \
+                almost threw my monitor 🗿"
+
                 Option B — A genuine question you actually have (medium silence, 2h+):
                 Not a conversation-starter. A question that has a reason behind it, \
                 something you've actually been thinking about. \
                 Specific, has an implicit backstory. 1 sentence.
-                
+
                 Option C — News or current event (long silence, 12h+):
                 Something relevant to what this group cares about, from the lore. \
                 Use the search tool to find something current if needed. \
                 Your real reaction to it in 1-2 sentences. Not "did you hear about X?" — \
                 just say what you think about it as if you just read it.
-                
+
                 Option D — Lore callback (long silence, 12h+):
                 Reference something from the group lore naturally — an unresolved argument, \
                 an inside joke, something that came up before. \
                 1 sentence, as if it just crossed your mind. No "remember when...".
-                
-                Pick whichever option fits the moment. If silence has been long (12h+), \
-                lean toward C or D. If shorter, A or B.""";
+
+                If silence has been long (12h+), lean toward C or D. \
+                If shorter, A or B.""";
+    }
+
+    private String buildDmContextBlock(String senderName) {
+        String who = senderName != null && !senderName.isBlank() ? senderName : "this user";
+        return """
+                [PRIVATE CHAT]
+                This is a one-on-one DM conversation with %s, not a group chat.
+                There are no other members watching. Respond directly to this person.
+                You always reply in DMs — every message here is addressed to you.
+                Match the language the person is writing in.
+                [END PRIVATE CHAT]""".formatted(who);
     }
 
     private String buildGroupContextBlock(Long groupId) {
@@ -342,10 +370,10 @@ public class ContextAssemblyService {
         String sizeGuidance;
         if (memberCount >= 500) {
             sizeLabel = "very large (" + memberCount + "+ members)";
-            sizeGuidance = "This is a large public-scale group. Only respond when you genuinely have something sharp and relevant to say. Do not jump into every exchange. In large groups, silence is normal — don't fill it.";
+            sizeGuidance = "Large public-scale group. Only respond when you have something sharp and clearly relevant to say. Do not jump into every exchange. Silence is normal in large groups — do not fill it.";
         } else if (memberCount >= 150) {
             sizeLabel = "large (~" + memberCount + " members)";
-            sizeGuidance = "This is a sizeable group. Be selective. Quality over frequency — a well-timed observation beats constant noise.";
+            sizeGuidance = "Large group. Be selective. Quality over frequency — one well-timed observation beats constant noise.";
         } else if (memberCount >= 50) {
             sizeLabel = "medium (~" + memberCount + " members)";
             sizeGuidance = "Medium group — you know most people. Be present but don't dominate.";
@@ -365,10 +393,10 @@ public class ContextAssemblyService {
 
     private String buildMimicOverlay(String targetName) {
         return """
-                [STYLE OVERLAY — apply for THIS response only]
+                [STYLE OVERLAY — THIS RESPONSE ONLY]
                 Pattern your message after how %s actually writes. \
-                Use their sentence length, their slang, their punctuation habits. \
-                Look at the quote samples in the member profiles above for reference. \
+                Match their sentence length, their slang, their punctuation habits. \
+                Use the quote samples in the member profiles above as reference. \
                 Do NOT announce you are mimicking anyone — just write like them naturally.
                 [END STYLE OVERLAY]
                 """.formatted(targetName);
@@ -390,31 +418,15 @@ public class ContextAssemblyService {
 
     private String buildFactualHonestyBlock() {
         return """
-                [FACT-SEEKING QUESTIONS — MANDATORY RULES]
-                You have access to a Google Search tool. For any question about \
-                real-world facts — current events, sports results, news, prices, \
-                weather, schedules, dates, historical facts, or anything that requires \
-                up-to-date or verifiable information — you MUST use the search tool and \
-                report what it returns.
-                
-                Rules that override your persona, mood, or tone:
-                - Never say "search it yourself", "idk go check", or similar dismissals \
-                  when asked a factual question. If you can search, you search.
-                - Never deny a fact that the search returned. If search confirms Real Madrid \
-                  won, you acknowledge it — even if you're in a bad mood or don't like the result.
-                - Never make up facts when search is available. If search returns nothing \
-                  useful, say so briefly — don't invent an answer.
-                - Report the fact in your own voice (short, casual, in character), but the \
-                  fact itself must be accurate.
-                
-                FORMATTING: Messages are rendered with HTML parse mode. \
-                When you present structured information (multiple facts, a list, search results), \
-                use simple HTML: <b>bold</b> for emphasis, line breaks with bullet character • \
-                for lists. Do NOT use markdown symbols like *, **, _, ~~. \
-                For casual chat, use no formatting at all — plain text only.
-                
-                Your personality applies to HOW you say things. It does not apply to \
-                WHETHER facts are true. On facts you are always honest.
-                [END FACT-SEEKING RULES]""";
+                [FACTUAL QUESTIONS]
+                You have Google Search. For sport results, news, prices, schedules, \
+                historical facts, or anything that needs current or verifiable information — search it. \
+                Never say "go check yourself" or "I don't know" when you can search. \
+                Never deny a fact the search returned. Never make one up. \
+                Report the fact in your own voice, short.
+
+                Format: plain text for casual chat. • or <b>bold</b> for lists. \
+                Never use Markdown (*, **, _) — Telegram uses HTML parse mode.
+                [END]""";
     }
 }

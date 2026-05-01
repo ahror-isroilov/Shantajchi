@@ -26,6 +26,7 @@ import uz.zyrak.group.GroupAdminSyncService;
 import uz.zyrak.group.GroupService;
 import uz.zyrak.group.repository.GroupTelegramAdminRepository;
 import uz.zyrak.admin.subscription.SubscriptionService;
+import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.service.YouTubeContextExtractor;
 import uz.zyrak.service.*;
 
@@ -136,6 +137,12 @@ public class TelegramUpdateListener {
         if (chatId > 0) {
             if (msg.hasText() && msg.getText().startsWith("/start")) {
                 handleStart(chatId, msg, ctx);
+                return;
+            }
+            // Private DM — only white-label business bots respond here.
+            // Plan must be BUSINESS+ and bot owner must have dm_replies_enabled.
+            if (ctx.isWhiteLabel() && ctx.isBusinessPersona()) {
+                onWhiteLabelDm(msg, ctx);
             }
             return;
         }
@@ -149,6 +156,67 @@ public class TelegramUpdateListener {
             }
         } else {
             onZyrakMessage(msg, ctx);
+        }
+    }
+
+    // White-label business bot — private DM flow
+
+    private void onWhiteLabelDm(Message msg, BotContext ctx) {
+        Long userId = msg.getChatId();
+        String chatIdStr = String.valueOf(userId);
+        String sender = resolveSenderName(msg);
+
+        boolean hasText  = msg.hasText();
+        boolean hasVoice = msg.hasVoice();
+        boolean hasPhoto = msg.hasPhoto();
+        if (!hasText && !hasVoice && !hasPhoto) return;
+
+        // Plan gate — dm_replies_enabled is checked inside BotRegistryService when building BotContext.
+        // Double-check here using the registered bot owner's active plan.
+        if (!isDmAllowed(ctx)) {
+            log.debug("[Listener][DM] Bot={} DM not allowed — plan gate or feature disabled", ctx.botUsername());
+            return;
+        }
+
+        log.info("[Listener][DM] bot=@{} user={} sender={} hasText={} hasVoice={} hasPhoto={}",
+                ctx.botUsername(), userId, sender, hasText, hasVoice, hasPhoto);
+
+        if (hasVoice) {
+            String transcription = mediaPreprocessor.processVoiceSync(msg, sender, userId, ctx);
+            if (transcription == null) {
+                contextBuffer.push(chatIdStr, sender, "[voice message]", null);
+            }
+        } else if (hasPhoto) {
+            mediaPreprocessor.processImageAsync(msg, sender, userId, ctx);
+        } else {
+            contextBuffer.push(chatIdStr, sender, msg.getText(), null);
+        }
+
+        touchWhiteLabelActivity(userId, chatIdStr);
+
+        // In DMs every message is inherently addressed to the bot — always reply.
+        // Still run through the chit-chat guard so off-topic users in DMs are handled correctly.
+        BusinessDecisionEngine.DirectEngagementDecision decision =
+                businessDecisionEngine.decideForDirectEngagement(userId, chatIdStr, msg, ctx);
+
+        switch (decision) {
+            case REPLY  -> botResponseService.handleDirectDmReply(msg, ctx);
+            case CUTOFF -> botResponseService.handleCutoffReply(userId, msg, ctx);
+            case DROP_SILENT -> log.info("[Listener][DM] DROP_SILENT for user={}", userId);
+        }
+    }
+
+    private boolean isDmAllowed(BotContext ctx) {
+        if (ctx.registeredBotId() == null) return false;
+        try {
+            uz.zyrak.admin.bots.RegisteredBot bot =
+                    botRegistryService.findById(ctx.registeredBotId()).orElse(null);
+            if (bot == null || !bot.isDmRepliesEnabled()) return false;
+            SubscriptionPlan plan = subscriptionService.getActivePlan(bot.getOwnerId());
+            return plan.canUseDmReplies();
+        } catch (Exception e) {
+            log.warn("[Listener][DM] isDmAllowed check failed for bot={}: {}", ctx.botUsername(), e.getMessage());
+            return false;
         }
     }
 
