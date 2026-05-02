@@ -44,11 +44,11 @@ public class ManagedBotApiClient {
      * @throws ManagedBotApiException if Telegram returns ok=false or the call fails
      */
     public String getManagedBotToken(String managerToken, Long managedBotId) {
-        log.info("[ManagedBotApi] getManagedBotToken botId={}", managedBotId);
+        log.info("[ManagedBotApi] getManagedBotToken userId={}", managedBotId);
         TelegramTokenResponse response = restClient.post()
                 .uri("/bot{token}/getManagedBotToken", managerToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("bot_id", managedBotId))
+                .body(Map.of("user_id", managedBotId))
                 .retrieve()
                 .body(TelegramTokenResponse.class);
 
@@ -65,11 +65,11 @@ public class ManagedBotApiClient {
      * @throws ManagedBotApiException if Telegram returns ok=false or the call fails
      */
     public String replaceManagedBotToken(String managerToken, Long managedBotId) {
-        log.info("[ManagedBotApi] replaceManagedBotToken botId={}", managedBotId);
+        log.info("[ManagedBotApi] replaceManagedBotToken userId={}", managedBotId);
         TelegramTokenResponse response = restClient.post()
                 .uri("/bot{token}/replaceManagedBotToken", managerToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("bot_id", managedBotId))
+                .body(Map.of("user_id", managedBotId))
                 .retrieve()
                 .body(TelegramTokenResponse.class);
 
