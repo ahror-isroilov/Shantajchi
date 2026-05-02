@@ -82,21 +82,16 @@ public class ManagedBotApiClient {
             log.error("[ManagedBotApi] {} failed for botId={}: {}", method, botId, desc);
             throw new ManagedBotApiException(method + " failed for botId=" + botId + ": " + desc);
         }
-        if (response.result() == null || response.result().token() == null
-                || response.result().token().isBlank()) {
+        if (response.result() == null || response.result().isBlank()) {
             throw new ManagedBotApiException(method + " returned empty token for botId=" + botId);
         }
         log.info("[ManagedBotApi] {} succeeded for botId={}", method, botId);
-        return response.result().token();
+        return response.result();
     }
 
     private record TelegramTokenResponse(
             @JsonProperty("ok")          boolean ok,
-            @JsonProperty("result")      TokenResult result,
+            @JsonProperty("result")      String result,
             @JsonProperty("description") String description
-    ) {
-        private record TokenResult(
-                @JsonProperty("token") String token
-        ) {}
-    }
+    ) {}
 }
