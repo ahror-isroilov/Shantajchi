@@ -24,10 +24,16 @@ public class WebhookController {
     /**
      * Main webhook for @zyrakuzbot.
      *
-     * Bot API 9.6 added the managed_bot field to Update objects. The telegrambots-client
-     * library (9.5.0) doesn't model this field yet, so we pre-check the raw JSON body
-     * before deserializing into the library's Update type. When managed_bot is present,
-     * we route to ManagedBotRegistrationService and skip the normal update pipeline.
+     * Managed bot creation arrives as a regular message update with a
+     * "managed_bot_created" field inside message — NOT as a top-level
+     * "managed_bot" field on the Update object as initially assumed.
+     *
+     * Real structure confirmed from live Telegram update:
+     *   update.message.from         → the Telegram user who created the bot (creator)
+     *   update.message.managed_bot_created.bot → the new bot's id/username/name
+     *
+     * We check for this before deserializing to the telegrambots Update type
+     * since the library (9.5.0) does not model managed_bot_created yet.
      */
     @PostMapping("/zyrak-webhook")
     public ResponseEntity<Void> onUpdate(@RequestBody String rawBody) {
@@ -36,8 +42,10 @@ public class WebhookController {
         try {
             JsonNode root = objectMapper.readTree(rawBody);
 
-            if (root.has("managed_bot")) {
-                handleManagedBotUpdate(root);
+            // Detect managed bot creation: message.managed_bot_created exists
+            JsonNode messageNode = root.path("message");
+            if (!messageNode.isMissingNode() && messageNode.has("managed_bot_created")) {
+                handleManagedBotCreated(root, messageNode);
                 return ResponseEntity.ok().build();
             }
 
@@ -48,32 +56,45 @@ public class WebhookController {
             listener.onUpdate(update);
 
         } catch (Exception e) {
+            // Never return non-200 to Telegram — it would cause repeated redelivery.
             log.error("[Webhook] Failed to process update: {}", e.getMessage(), e);
         }
 
         return ResponseEntity.ok().build();
     }
 
-    private void handleManagedBotUpdate(JsonNode root) {
+    private void handleManagedBotCreated(JsonNode root, JsonNode messageNode) {
         try {
             int updateId = root.path("update_id").asInt();
-            JsonNode managedBotNode = root.get("managed_bot");
+
+            // Creator = the user in message.from
+            JsonNode fromNode = messageNode.path("from");
+            Long creatorTelegramId = fromNode.path("id").asLong();
+            String creatorUsername = fromNode.path("username").asText(null);
+
+            // New bot info = message.managed_bot_created.bot
+            JsonNode managedBotNode = messageNode.path("managed_bot_created");
             ManagedBotUpdated update = objectMapper.treeToValue(managedBotNode, ManagedBotUpdated.class);
 
-            if (update == null || update.bot() == null || update.creator() == null) {
-                log.warn("[Webhook] Received managed_bot update #{} with missing fields — ignoring", updateId);
+            if (update == null || update.bot() == null || update.bot().id() == null) {
+                log.warn("[Webhook] managed_bot_created update #{} missing bot info — ignoring", updateId);
                 return;
             }
 
-            log.info("[Webhook] managed_bot update #{} botId={} botUsername=@{} creatorId={}",
-                    updateId, update.bot().id(), update.bot().username(), update.creator().userId());
+            if (creatorTelegramId == 0) {
+                log.warn("[Webhook] managed_bot_created update #{} missing creator (message.from) — ignoring", updateId);
+                return;
+            }
 
-            Thread.ofVirtual().name("managed-bot-reg-" + update.bot().id()).start(
-                    () -> managedBotService.handleManagedBotUpdate(update)
-            );
+            log.info("[Webhook] managed_bot_created #{} botId={} botUsername=@{} creatorId={} creatorUsername=@{}",
+                    updateId, update.bot().id(), update.bot().username(),
+                    creatorTelegramId, creatorUsername);
+
+            final long finalCreatorId = creatorTelegramId;
+            managedBotService.scheduleRegistration(update, finalCreatorId);
 
         } catch (Exception e) {
-            log.error("[Webhook] Failed to parse managed_bot update: {}", e.getMessage(), e);
+            log.error("[Webhook] Failed to handle managed_bot_created: {}", e.getMessage(), e);
         }
     }
 }

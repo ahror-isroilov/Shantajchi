@@ -186,7 +186,6 @@ public class BotRegistryService {
 
         Optional<RegisteredBot> existing = botRepo.findByBotUsername(identity.username());
         if (existing.isPresent()) {
-            // Token rotation — update token and re-register webhook. Preserve everything else.
             RegisteredBot bot = existing.get();
             bot.setBotTokenEnc(encToken);
             bot.setActive(true);

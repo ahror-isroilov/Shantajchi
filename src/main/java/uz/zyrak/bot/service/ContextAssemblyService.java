@@ -111,20 +111,29 @@ public class ContextAssemblyService {
         // 4. Search and factual rules — overrides persona for fact-seeking questions
         sj.add(buildFactualHonestyBlock());
 
-        // 5. Group context — size awareness and formatting guidance. Not applicable in DMs.
-        if (!isBusiness && !isDm) sj.add(buildGroupContextBlock(groupId));
+        // 5. Group context — size awareness. Not applicable in DMs or for white-label bots.
+        if (!ctx.isWhiteLabelBot() && !isDm) sj.add(buildGroupContextBlock(groupId));
 
-        // 5. Business knowledge OR owner directives
+        // 6. Business persona config (name, description, escalation contact) — business mode only.
+        //    Chit-chat white-label bots skip this block: they don't need the strict business framing.
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
                 String personaConfig = botKnowledgeService.buildPersonaConfigBlock(bot);
                 if (!personaConfig.isBlank()) sj.add(personaConfig);
             }
+        }
+
+        // 7. Knowledge base — injected for ALL white-label bots, including chit-chat mode.
+        //    Chit-chat bots behave socially but still answer questions using their KB.
+        if (ctx.isWhiteLabelBot() && ctx.registeredBotId() != null) {
             String knowledgeBlock = botKnowledgeService.buildKnowledgeBlock(
                     ctx.registeredBotId(), customerQuery);
             if (!knowledgeBlock.isBlank()) sj.add(knowledgeBlock);
-        } else {
+        }
+
+        // 8. Owner directives — Zyrak only (white-label bots use knowledge base instead)
+        if (!ctx.isWhiteLabelBot()) {
             String directives = directiveService.buildDirectiveBlock(groupId);
             if (!directives.isBlank()) sj.add(directives);
         }
@@ -145,11 +154,11 @@ public class ContextAssemblyService {
                 memberKnowledgeService.buildKnowledgeContextForParticipants(groupId, recentParticipants);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
-        // 7. Group lore — Zyrak only
-        if (!isBusiness && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
+        // 9. Group lore — Zyrak only
+        if (!ctx.isWhiteLabelBot() && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 8. Bot mood — Zyrak only
-        if (!isBusiness) {
+        // 10. Bot mood — Zyrak only
+        if (!ctx.isWhiteLabelBot()) {
             String mood = botMoodService.buildMoodBlock(groupId);
             if (!mood.isBlank()) sj.add(mood);
         }
