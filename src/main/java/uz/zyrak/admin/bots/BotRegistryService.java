@@ -186,6 +186,7 @@ public class BotRegistryService {
 
         Optional<RegisteredBot> existing = botRepo.findByBotUsername(identity.username());
         if (existing.isPresent()) {
+            // Token rotation — update token and re-register webhook. Preserve everything else.
             RegisteredBot bot = existing.get();
             bot.setBotTokenEnc(encToken);
             bot.setActive(true);
@@ -294,8 +295,8 @@ public class BotRegistryService {
                     botId, groupId, groupCreatorId, bot.getOwnerId());
             leaveGroup(botClient, groupId, bot.getBotUsername());
             sendDm(bot.getOwnerId(),
-                    "\u26a0\ufe0f *Bot removed from unauthorized group*\n\n"
-                            + "@" + bot.getBotUsername() + " was added to *" + groupTitle + "* "
+                    "\u26a0\ufe0f Bot removed from unauthorized group\n\n"
+                            + "@" + bot.getBotUsername() + " was added to " + groupTitle + " "
                             + "but that group does not belong to your account.\n"
                             + "The bot has left automatically. Add it only to your own groups.");
             return bot;
@@ -307,10 +308,10 @@ public class BotRegistryService {
                     botId, bot.getGroupId(), groupId);
             leaveGroup(botClient, groupId, bot.getBotUsername());
             sendDm(bot.getOwnerId(),
-                    "\u26a0\ufe0f *Bot already assigned to another group*\n\n"
-                            + "@" + bot.getBotUsername() + " is already active in *"
+                    "\u26a0\ufe0f Bot already assigned to another group\n\n"
+                            + "@" + bot.getBotUsername() + " is already active in "
                             + (bot.getGroupTitle() != null ? bot.getGroupTitle() : String.valueOf(bot.getGroupId()))
-                            + "*.\nThe bot has left *" + groupTitle + "* automatically.\n"
+                            + ".\nThe bot has left " + groupTitle + " automatically.\n"
                             + "Remove it from the current group first if you want to switch.");
             return bot;
         }
@@ -342,8 +343,8 @@ public class BotRegistryService {
         log.info("[BotRegistry] Auto-unassigned group from bot={}", botId);
 
         sendDm(bot.getOwnerId(),
-                "⚠️ *Bot removed from group*\n\n"
-                        + "@" + bot.getBotUsername() + " was removed from *" + removedFrom + "*.\n"
+                "⚠️ Bot removed from group\n\n"
+                        + "@" + bot.getBotUsername() + " was removed from " + removedFrom + ".\n"
                         + "Add it to a new group whenever you're ready — it will activate automatically.");
 
         return bot;
@@ -430,7 +431,7 @@ public class BotRegistryService {
 
     private void notifyRegistered(Long ownerId, RegisteredBot bot) {
         if (ownerId == null) return;
-        StringBuilder msg = new StringBuilder("✅ *Bot registered successfully*\n\n")
+        StringBuilder msg = new StringBuilder("✅ Bot registered successfully\n\n")
                 .append("Bot: @").append(bot.getBotUsername()).append("\n")
                 .append("Name: ").append(bot.getBotName()).append("\n")
                 .append("Persona: ").append(bot.getPersonaTemplate().name()).append("\n");
@@ -454,7 +455,6 @@ public class BotRegistryService {
                 mainTelegramClient.execute(SendMessage.builder()
                         .chatId(ownerId)
                         .text(text)
-                        .parseMode("Markdown")
                         .build());
             } catch (Exception e) {
                 log.warn("[BotRegistry] Failed to send DM to ownerId={}: {}", ownerId, e.getMessage());
@@ -468,24 +468,24 @@ public class BotRegistryService {
 
         return switch (bot.getOnboardingStatus()) {
             case "healthy" ->
-                    "✅ *Bot activated*\n\n"
-                            + "@" + bot.getBotUsername() + " is now live in *" + group + "*.\n"
+                    "✅ Bot activated\n\n"
+                            + "@" + bot.getBotUsername() + " is now live in " + group + ".\n"
                             + "It is receiving all messages and ready to respond.";
             case "warning" ->
-                    "⚠️ *Bot added but needs attention*\n\n"
-                            + "@" + bot.getBotUsername() + " was added to *" + group + "* "
+                    "⚠️ Bot added but needs attention\n\n"
+                            + "@" + bot.getBotUsername() + " was added to " + group + " "
                             + "but is not an administrator.\n\n"
                             + "It may miss messages with privacy mode enabled. "
                             + "Make it an admin to ensure it works correctly.\n\n"
                             + bot.getOnboardingNotes();
             case "blocked" ->
-                    "❌ *Bot could not be verified*\n\n"
-                            + "@" + bot.getBotUsername() + " was added to *" + group + "* "
+                    "❌ Bot could not be verified\n\n"
+                            + "@" + bot.getBotUsername() + " was added to " + group + " "
                             + "but verification failed.\n\n"
                             + bot.getOnboardingNotes();
             default ->
-                    "🔄 *Bot added to group*\n\n"
-                            + "@" + bot.getBotUsername() + " was added to *" + group + "*. "
+                    "🔄 Bot added to group\n\n"
+                            + "@" + bot.getBotUsername() + " was added to " + group + ". "
                             + "Verification is in progress.";
         };
     }

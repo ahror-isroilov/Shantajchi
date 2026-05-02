@@ -4,8 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import uz.zyrak.admin.AdminUser;
-import uz.zyrak.admin.AdminUserRepository;
 import uz.zyrak.admin.bots.BotRegistryService;
 import uz.zyrak.admin.bots.PersonaTemplate;
 import uz.zyrak.admin.bots.RegisteredBot;
@@ -34,7 +32,6 @@ public class ManagedBotRegistrationService {
 
     private final ManagedBotApiClient apiClient;
     private final BotRegistryService botRegistry;
-    private final AdminUserRepository adminUserRepo;
     private final PendingBotNotifier pendingBotNotifier;
 
     @Value("${bot.telegram.token}")
@@ -55,8 +52,6 @@ public class ManagedBotRegistrationService {
         log.info("[ManagedBot] Starting async registration. botId={} botUsername=@{} creatorTelegramId={}",
                 managedBotId, update.bot().username(), creatorTelegramId);
 
-        // Step 1: Fetch token with retry+backoff.
-        // Telegram may take a moment to propagate the new bot after the creation UI confirms.
         String plainToken = fetchTokenWithRetry(managedBotId);
         if (plainToken == null) {
             log.error("[ManagedBot] Giving up on botId={} after {} attempts — token fetch failed.",
@@ -64,30 +59,20 @@ public class ManagedBotRegistrationService {
             return;
         }
 
-        // Step 2: Resolve Zyrak admin account from Telegram user ID.
-        Long ownerId = resolveOwner(creatorTelegramId);
-        if (ownerId == null) {
-            log.error("[ManagedBot] No Zyrak admin account linked to telegramId={}. " +
-                            "User must log in to the admin panel via Telegram before creating a managed bot.",
-                    creatorTelegramId);
-            return;
-        }
-
-        // Step 3: Register in DB, encrypt token, register webhook.
+        // ownerId = creatorTelegramId — consistent with all other bot registrations in the system.
         RegisteredBot bot;
         try {
-            bot = botRegistry.registerManaged(ownerId, plainToken, managedBotId,
+            bot = botRegistry.registerManaged(creatorTelegramId, plainToken, managedBotId,
                     creatorTelegramId, PersonaTemplate.BUSINESS_ASSISTANT);
         } catch (Exception e) {
             log.error("[ManagedBot] Registration failed for botId={}: {}", managedBotId, e.getMessage(), e);
             return;
         }
 
-        // Step 4: Notify the admin frontend polling loop.
         pendingBotNotifier.markReady(creatorTelegramId, bot.getId());
 
-        log.info("[ManagedBot] Registered @{} (id={}) for ownerId={} creatorTelegramId={}",
-                bot.getBotUsername(), bot.getId(), ownerId, creatorTelegramId);
+        log.info("[ManagedBot] Registered @{} (id={}) ownerId={}",
+                bot.getBotUsername(), bot.getId(), creatorTelegramId);
     }
 
     private String fetchTokenWithRetry(Long managedBotId) {
@@ -133,11 +118,5 @@ public class ManagedBotRegistrationService {
         String suggestedName = "My+Zyrak+Bot";
         return "https://t.me/newbot/%s/%s?name=%s"
                 .formatted(managerUsername, suggestedUsername, suggestedName);
-    }
-
-    private Long resolveOwner(Long telegramId) {
-        return adminUserRepo.findByTelegramId(telegramId)
-                .map(AdminUser::getId)
-                .orElse(null);
     }
 }
