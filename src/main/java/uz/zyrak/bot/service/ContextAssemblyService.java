@@ -96,7 +96,8 @@ public class ContextAssemblyService {
                             BotContext ctx,
                             boolean isDm) {
 
-        boolean isBusiness = ctx != null && ctx.isBusinessPersona();
+        boolean isBusiness   = ctx != null && ctx.isBusinessPersona();
+        boolean isWhiteLabel = ctx != null && ctx.isWhiteLabelBot();
         StringJoiner sj = new StringJoiner("\n\n");
 
         // 1. Temporal context
@@ -112,10 +113,9 @@ public class ContextAssemblyService {
         sj.add(buildFactualHonestyBlock());
 
         // 5. Group context — size awareness. Not applicable in DMs or for white-label bots.
-        if (!ctx.isWhiteLabelBot() && !isDm) sj.add(buildGroupContextBlock(groupId));
+        if (!isWhiteLabel && !isDm) sj.add(buildGroupContextBlock(groupId));
 
         // 6. Business persona config (name, description, escalation contact) — business mode only.
-        //    Chit-chat white-label bots skip this block: they don't need the strict business framing.
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
@@ -125,20 +125,19 @@ public class ContextAssemblyService {
         }
 
         // 7. Knowledge base — injected for ALL white-label bots, including chit-chat mode.
-        //    Chit-chat bots behave socially but still answer questions using their KB.
-        if (ctx.isWhiteLabelBot() && ctx.registeredBotId() != null) {
+        if (isWhiteLabel && ctx.registeredBotId() != null) {
             String knowledgeBlock = botKnowledgeService.buildKnowledgeBlock(
                     ctx.registeredBotId(), customerQuery);
             if (!knowledgeBlock.isBlank()) sj.add(knowledgeBlock);
         }
 
-        // 8. Owner directives — Zyrak only (white-label bots use knowledge base instead)
-        if (!ctx.isWhiteLabelBot()) {
+        // 8. Owner directives — Zyrak only
+        if (!isWhiteLabel) {
             String directives = directiveService.buildDirectiveBlock(groupId);
             if (!directives.isBlank()) sj.add(directives);
         }
 
-        // 6. Member profiles — only recent participants to keep prompt size bounded
+        // 9. Member profiles — only recent participants to keep prompt size bounded
         List<String> recentMessages = contextBuffer.getRecentMessages(chatId, 20);
         Set<String> recentParticipants = recentMessages.stream()
                 .map(m -> {
@@ -154,11 +153,11 @@ public class ContextAssemblyService {
                 memberKnowledgeService.buildKnowledgeContextForParticipants(groupId, recentParticipants);
         if (!knowledge.memberBlock().isBlank()) sj.add(knowledge.memberBlock());
 
-        // 9. Group lore — Zyrak only
-        if (!ctx.isWhiteLabelBot() && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
+        // 10. Group lore — Zyrak only
+        if (!isWhiteLabel && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 10. Bot mood — Zyrak only
-        if (!ctx.isWhiteLabelBot()) {
+        // 11. Bot mood — Zyrak only
+        if (!isWhiteLabel) {
             String mood = botMoodService.buildMoodBlock(groupId);
             if (!mood.isBlank()) sj.add(mood);
         }
