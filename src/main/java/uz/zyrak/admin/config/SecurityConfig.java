@@ -55,6 +55,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/zyrak-webhook").permitAll()
                         .requestMatchers("/webhook/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payment/payme").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/auth/telegram").permitAll()
