@@ -34,3 +34,5 @@ out/
 /.nb-gradle/
 
 .env
+.claude/**
+CLAUDE.md
