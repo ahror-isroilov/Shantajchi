@@ -30,7 +30,6 @@ public class MemberKnowledgeService {
                              String username, String traits) {
         memberProfileRepository.upsert(
                 groupId, userId, name, username, traits,
-                null, null, null, null,
                 OffsetDateTime.now()
         );
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);

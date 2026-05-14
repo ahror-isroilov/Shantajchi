@@ -222,11 +222,7 @@ public class AdminGroupService {
                 p.getId().getUserId(),
                 p.getName(),
                 p.getTraits(),
-                p.getBotAttitude(),
-                p.getSpeechStyle(),
-                p.getCatchphrases(),
-                p.getJokePatterns(),
-                p.getLastUpdated() != null ? p.getLastUpdated() : null
+                p.getLastUpdated()
         ));
     }
 

@@ -29,19 +29,6 @@ public class MemberProfile {
     private String traits;
 
     @Builder.Default
-    @Column(name = "bot_attitude", nullable = false)
-    private String botAttitude = "neutral";
-
-    @Column(name = "speech_style", columnDefinition = "TEXT")
-    private String speechStyle;
-
-    @Column(name = "catchphrases", columnDefinition = "TEXT")
-    private String catchphrases;
-
-    @Column(name = "joke_patterns", columnDefinition = "TEXT")
-    private String jokePatterns;
-
-    @Builder.Default
     @Column(name = "last_updated", nullable = false)
     private OffsetDateTime lastUpdated = OffsetDateTime.now();
 

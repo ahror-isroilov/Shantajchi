@@ -163,10 +163,6 @@ public final class AdminDtos {
             Long userId,
             String name,
             String traits,
-            String botAttitude,
-            String speechStyle,
-            String catchphrases,
-            String jokePatterns,
             OffsetDateTime lastUpdated
     ) {
     }

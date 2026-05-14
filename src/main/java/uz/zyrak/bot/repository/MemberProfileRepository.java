@@ -38,18 +38,12 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
      */
     @Modifying
     @Query(value = """
-            INSERT INTO member_profiles (group_id, user_id, name, username, traits,
-                bot_attitude, speech_style, catchphrases, joke_patterns, last_updated)
-            VALUES (:groupId, :userId, :name, :username, :traits,
-                COALESCE(:botAttitude, 'neutral'), :speechStyle, :catchphrases, :jokePatterns, :lastUpdated)
+            INSERT INTO member_profiles (group_id, user_id, name, username, traits, last_updated)
+            VALUES (:groupId, :userId, :name, :username, :traits, :lastUpdated)
             ON CONFLICT (group_id, user_id) DO UPDATE SET
                 name         = COALESCE(NULLIF(EXCLUDED.name, ''), member_profiles.name),
                 username     = COALESCE(NULLIF(EXCLUDED.username, ''), member_profiles.username),
                 traits       = COALESCE(NULLIF(EXCLUDED.traits, ''), member_profiles.traits),
-                bot_attitude = COALESCE(NULLIF(EXCLUDED.bot_attitude, ''), member_profiles.bot_attitude),
-                speech_style = COALESCE(NULLIF(EXCLUDED.speech_style, ''), member_profiles.speech_style),
-                catchphrases = COALESCE(NULLIF(EXCLUDED.catchphrases, ''), member_profiles.catchphrases),
-                joke_patterns= COALESCE(NULLIF(EXCLUDED.joke_patterns, ''), member_profiles.joke_patterns),
                 last_updated = EXCLUDED.last_updated
             """, nativeQuery = true)
     void upsert(
@@ -58,10 +52,6 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
             @Param("name")        String name,
             @Param("username")    String username,
             @Param("traits")      String traits,
-            @Param("botAttitude") String botAttitude,
-            @Param("speechStyle") String speechStyle,
-            @Param("catchphrases")String catchphrases,
-            @Param("jokePatterns")String jokePatterns,
             @Param("lastUpdated") OffsetDateTime lastUpdated
     );
 }
