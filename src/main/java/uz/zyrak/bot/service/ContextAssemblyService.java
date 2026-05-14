@@ -12,7 +12,6 @@ import uz.zyrak.admin.bots.RegisteredBotRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.group.repository.GroupConfigRepository;
 import uz.zyrak.service.ChatContextBuffer;
-import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
 import java.time.ZoneId;
@@ -29,7 +28,6 @@ public class ContextAssemblyService {
 
     private final String zyrakPrompt;
     private final OwnerDirectiveService directiveService;
-    private final BotMoodService botMoodService;
     private final MemberKnowledgeService memberKnowledgeService;
     private final ChatContextBuffer contextBuffer;
     private final BotKnowledgeService botKnowledgeService;
@@ -39,7 +37,6 @@ public class ContextAssemblyService {
     public ContextAssemblyService(
             @Qualifier("systemPrompt") String zyrakPrompt,
             OwnerDirectiveService directiveService,
-            BotMoodService botMoodService,
             MemberKnowledgeService memberKnowledgeService,
             ChatContextBuffer contextBuffer,
             BotKnowledgeService botKnowledgeService,
@@ -49,7 +46,6 @@ public class ContextAssemblyService {
     ) {
         this.zyrakPrompt = zyrakPrompt;
         this.directiveService = directiveService;
-        this.botMoodService = botMoodService;
         this.memberKnowledgeService = memberKnowledgeService;
         this.contextBuffer = contextBuffer;
         this.botKnowledgeService = botKnowledgeService;
@@ -61,35 +57,23 @@ public class ContextAssemblyService {
     public String assembleForReply(Long groupId, String chatId,
                                    String senderName, Long senderId,
                                    String customerQuery, BotContext ctx) {
-        return assemble(groupId, chatId, null, null, null, senderName, senderId, customerQuery, ctx, false);
+        return assemble(groupId, chatId, null, senderName, senderId, customerQuery, ctx, false);
     }
 
     @Transactional(readOnly = true)
     public String assembleForDm(Long userId, String senderName, String customerQuery, BotContext ctx) {
-        // chatId is the user's own ID — use it as both groupId placeholder and buffer key.
-        // groupId is null (no group entity for DMs); context buffer keyed on userId string.
-        return assemble(null, String.valueOf(userId), null, null, null, senderName, userId, customerQuery, ctx, true);
+        return assemble(null, String.valueOf(userId), null, senderName, userId, customerQuery, ctx, true);
     }
 
     @Transactional(readOnly = true)
     public String assembleForProactive(Long groupId, String chatId,
                                        TriggerReason reason,
-                                       ConversationState state,
                                        BotContext ctx) {
-        return assemble(groupId, chatId, reason, state, null, null, null, null, ctx, false);
-    }
-
-    @Transactional(readOnly = true)
-    public String assembleForMimicReply(Long groupId, String chatId,
-                                        String mimicTarget,
-                                        BotContext ctx) {
-        return assemble(groupId, chatId, null, null, mimicTarget, null, null, null, ctx, false);
+        return assemble(groupId, chatId, reason, null, null, null, ctx, false);
     }
 
     private String assemble(Long groupId, String chatId,
                             TriggerReason reason,
-                            ConversationState state,
-                            String mimicTarget,
                             String senderName,
                             Long senderId,
                             String customerQuery,
@@ -109,13 +93,13 @@ public class ContextAssemblyService {
         // 3. System prompt — persona-aware
         sj.add(resolveSystemPrompt(ctx));
 
-        // 4. Search and factual rules — overrides persona for fact-seeking questions
+        // 4. Search and factual rules
         sj.add(buildFactualHonestyBlock());
 
         // 5. Group context — size awareness. Not applicable in DMs or for white-label bots.
         if (!isWhiteLabel && !isDm) sj.add(buildGroupContextBlock(groupId));
 
-        // 6. Business persona config (name, description, escalation contact) — business mode only.
+        // 6. Business persona config — business mode only.
         if (isBusiness && ctx.registeredBotId() != null) {
             RegisteredBot bot = botRepo.findById(ctx.registeredBotId()).orElse(null);
             if (bot != null) {
@@ -156,19 +140,7 @@ public class ContextAssemblyService {
         // 10. Group lore — Zyrak only
         if (!isWhiteLabel && !knowledge.loreBlock().isBlank()) sj.add(knowledge.loreBlock());
 
-        // 11. Bot mood — Zyrak only
-        if (!isWhiteLabel) {
-            String mood = botMoodService.buildMoodBlock(groupId);
-            if (!mood.isBlank()) sj.add(mood);
-        }
-
-        // 9. Conversation state snapshot
-        if (state != null) {
-            String stateBlock = buildStateBlock(state);
-            if (!stateBlock.isBlank()) sj.add(stateBlock);
-        }
-
-        // 10. Recent conversation
+        // 11. Recent conversation
         List<String> recent = contextBuffer.getRecentMessages(chatId, 50);
         if (!recent.isEmpty()) {
             StringBuilder conv = new StringBuilder("[RECENT CONVERSATION]\n");
@@ -177,7 +149,7 @@ public class ContextAssemblyService {
             sj.add(conv.toString());
         }
 
-        // 11. Current sender
+        // 12. Current sender
         if (senderName != null && !senderName.isBlank()) {
             String senderLine = senderId != null
                     ? "[CURRENT MESSAGE FROM]: " + senderName + " (user_id=" + senderId + ")"
@@ -185,22 +157,16 @@ public class ContextAssemblyService {
             sj.add(senderLine);
         }
 
-        // 12. Task instruction — proactive path only
+        // 13. Task instruction — proactive path only
         if (reason != null) {
-            sj.add(buildTaskInstruction(reason, state, isBusiness));
-        }
-
-        // 13. Mimic overlay — Zyrak only
-        if (!isBusiness && mimicTarget != null && !mimicTarget.isBlank()) {
-            sj.add(buildMimicOverlay(mimicTarget));
+            sj.add(buildTaskInstruction(reason, isBusiness));
         }
 
         String result = sj.toString();
-        log.debug("[Context] Assembled {} chars for group={} persona={} path={} mimic={}",
+        log.debug("[Context] Assembled {} chars for group={} persona={} path={}",
                 result.length(), groupId,
                 ctx != null ? ctx.personaTemplate() : "ZYRAK",
-                reason == null ? "reply" : "proactive",
-                mimicTarget != null ? mimicTarget : "off");
+                reason == null ? "reply" : "proactive");
         return result;
     }
 
@@ -223,41 +189,7 @@ public class ContextAssemblyService {
         return templatePrompt;
     }
 
-    private String buildStateBlock(ConversationState state) {
-        if (state.state().equals("CASUAL") && state.momentum() == 0) return "";
-        String feel = stateToFeltMoment(state);
-        if (feel == null || feel.isBlank()) return "";
-        return "[WHAT'S HAPPENING IN THE CHAT RIGHT NOW]\n" + feel + "\n[END]";
-    }
-
-    private String stateToFeltMoment(ConversationState state) {
-        String who = state.hotParticipant();
-        String topic = state.topic();
-        int m = state.momentum();
-
-        return switch (state.state()) {
-            case "ROAST_BATTLE" -> {
-                String base = m >= 70
-                        ? "It's going off." + (who != null ? " " + who + " won't let up." : "")
-                        : "There's a bit of a roast happening." + (who != null ? " " + who + " started it." : "");
-                yield base + (topic != null ? " Topic: " + topic + "." : "");
-            }
-            case "JOINT_LAUGH" -> "Everyone's laughing at the same thing." + (topic != null ? " About: " + topic + "." : "");
-            case "DEBATE" -> {
-                String base = "There's a real argument going." + (topic != null ? " About " + topic + "." : "");
-                yield who != null ? base + " " + who + " is driving it." : base;
-            }
-            case "BUILDING" -> {
-                String base = "Something is developing." + (m >= 70 ? " Energy is climbing." : "");
-                yield who != null ? base + " " + who + " is driving it." : base;
-            }
-            case "DEAD" -> "Chat has gone quiet.";
-            default -> null;
-        };
-    }
-
-    private String buildTaskInstruction(TriggerReason reason, ConversationState state,
-                                        boolean isBusiness) {
+    private String buildTaskInstruction(TriggerReason reason, boolean isBusiness) {
         if (isBusiness) {
             return switch (reason) {
                 case SILENCE_WAKER -> """
@@ -275,36 +207,11 @@ public class ContextAssemblyService {
         }
 
         String instruction = switch (reason) {
-            case DRAMA_HEAT -> """
-                    There's a roast or heated argument happening. \
-                    Jump in — pick a side, escalate it, or mock everyone equally. \
-                    1-2 sentences. Dark humor is fine. Stay in voice.""";
-
-            case JOINT_LAUGH -> """
-                    The whole group is laughing together. \
-                    Add to it — one-liner, pile on the joke, make it weirder. \
-                    1 sentence max. Do NOT explain the joke.""";
-
-            case BUILDING -> {
-                String extra = (state != null && state.hotParticipant() != null)
-                        ? " " + state.hotParticipant() + " is driving it — engage them directly."
-                        : "";
-                yield "Energy is building toward something." + extra
-                        + " Jump in before it peaks. 1 sentence. Confident, sharp.";
-            }
-
             case MESSAGE_COUNTER -> """
                     You feel like saying something. \
                     Drop a hot take, react to the last thing said, make an observation, \
                     or say something random and slightly unhinged. \
                     1 sentence max. Make it land or make it weird — both are fine.""";
-
-            case BOREDOM_EXIT -> """
-                    You've been in this exchange long enough and you're done with it. \
-                    Do NOT address the argument. \
-                    Change the subject with something from your own world — \
-                    read the group lore to understand what that means here. \
-                    1 sentence. Drop it naturally. Don't announce you're changing topics.""";
 
             case SILENCE_WAKER -> buildSilenceWakerInstruction();
 
@@ -397,17 +304,6 @@ public class ContextAssemblyService {
                 + "Group size: " + sizeLabel + "\n"
                 + sizeGuidance + "\n"
                 + "[END GROUP CONTEXT]";
-    }
-
-    private String buildMimicOverlay(String targetName) {
-        return """
-                [STYLE OVERLAY — THIS RESPONSE ONLY]
-                Pattern your message after how %s actually writes. \
-                Match their sentence length, their slang, their punctuation habits. \
-                Use the quote samples in the member profiles above as reference. \
-                Do NOT announce you are mimicking anyone — just write like them naturally.
-                [END STYLE OVERLAY]
-                """.formatted(targetName);
     }
 
     private static final ZoneId TASHKENT = ZoneId.of("Asia/Tashkent");

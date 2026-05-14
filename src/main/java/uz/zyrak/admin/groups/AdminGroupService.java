@@ -15,9 +15,7 @@ import uz.zyrak.admin.dto.GroupSummaryDto;
 import uz.zyrak.admin.subscription.PlanEnforcer;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
-import uz.zyrak.bot.BotMood;
 import uz.zyrak.bot.MemberProfile;
-import uz.zyrak.bot.repository.BotMoodRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.OwnerDirectiveRepository;
 import uz.zyrak.gemini.TokenUsageTracker;
@@ -40,7 +38,6 @@ public class AdminGroupService {
 
     private final GroupRepository groupRepository;
     private final GroupConfigRepository groupConfigRepository;
-    private final BotMoodRepository botMoodRepository;
     private final OwnerDirectiveRepository ownerDirectiveRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final GroupService groupService;
@@ -58,30 +55,15 @@ public class AdminGroupService {
         if (principal.isSuperAdmin()) {
             dtoPage = groupRepository.findAllGroupSummaries(now, pageable);
         } else if (principal.getTelegramId() != null) {
-            // Show both groups they own and groups they are Telegram admin of.
-            // findGroupSummariesByTelegramUserId joins group_telegram_admins which includes
-            // the creator row, so owner's own groups are naturally included.
             dtoPage = groupRepository.findGroupSummariesByTelegramUserId(
                     principal.getTelegramId(), now, pageable);
         } else {
-            // Classic (non-Telegram) account — scope by ownerId only
             dtoPage = groupRepository.findGroupSummariesByOwnerId(
                     principal.getOwnerId(), now, pageable);
         }
 
-        return dtoPage.map(dto -> {
-            GroupSummaryDto enriched = dto;
-            if (dto.currentMood() == null) {
-                BotMood defaultMood = defaultMood(dto.groupId());
-                enriched = new GroupSummaryDto(
-                        dto.groupId(), dto.title(), dto.active(), dto.memberCount(),
-                        defaultMood.getMood(), defaultMood.getEnergy(),
-                        dto.activeDirectives(), dto.lastActiveAt(),
-                        dto.onboardingStatus(), dto.onboardingNotes(), dto.lastVerifiedAt()
-                );
-            }
-            return enriched.withTokenUsage(buildGroupTokenUsage(enriched.groupId(), principal));
-        });
+        return dtoPage.map(dto ->
+                dto.withTokenUsage(buildGroupTokenUsage(dto.groupId(), principal)));
     }
 
     @Transactional(readOnly = true)
@@ -92,10 +74,6 @@ public class AdminGroupService {
         GroupConfig config = groupConfigRepository
                 .findByGroupGroupId(groupId)
                 .orElseGet(() -> defaultConfig(group));
-
-        BotMood mood = botMoodRepository
-                .findByGroupId(groupId)
-                .orElseGet(() -> defaultMood(groupId));
 
         return new AdminDtos.GroupDetailDto(
                 group.getGroupId(),
@@ -109,7 +87,7 @@ public class AdminGroupService {
                 group.getOnboardingNotes(),
                 group.getLastVerifiedAt(),
                 toConfigDto(config),
-                toMoodDto(mood)
+                null
         );
     }
 
@@ -125,12 +103,10 @@ public class AdminGroupService {
             return toSummary(group);
         }
 
-        // Check plan group limit before activating
         planEnforcer.requireGroupSlot(principal);
 
-        // Verify the bot is actually in the group before enabling
         OnboardingResult result = groupService.verifyGroupHealth(groupId);
-        group = requireGroup(groupId); // reload after verification updated it
+        group = requireGroup(groupId);
 
         if ("blocked".equals(result.status())) {
             throw new IllegalStateException(
@@ -150,7 +126,7 @@ public class AdminGroupService {
         assertAccess(principal, group);
 
         OnboardingResult result = groupService.verifyGroupHealth(groupId);
-        group = requireGroup(groupId); // reload
+        group = requireGroup(groupId);
 
         List<String> fixSteps = "blocked".equals(result.status()) || "warning".equals(result.status())
                 ? List.of(
@@ -215,10 +191,7 @@ public class AdminGroupService {
     @Transactional(readOnly = true)
     public AdminDtos.BotMoodDto getMood(Long groupId, AdminUserDetails principal) {
         assertAccess(principal, requireGroup(groupId));
-        BotMood mood = botMoodRepository
-                .findByGroupId(groupId)
-                .orElseGet(() -> defaultMood(groupId));
-        return toMoodDto(mood);
+        return null;
     }
 
     @Transactional(readOnly = true)
@@ -286,34 +259,22 @@ public class AdminGroupService {
 
     private void assertAccess(AdminUserDetails principal, Group group) {
         if (principal.isSuperAdmin()) return;
-        // Owner access — ownerId matches the group creator's Telegram ID
         if (principal.getOwnerId() != null && principal.getOwnerId().equals(group.getOwnerId())) return;
-        // Telegram admin access — their telegramId must be in the sync table for this group
         if (principal.getTelegramId() != null
                 && groupTelegramAdminRepo.existsByIdGroupIdAndIdTelegramUserId(
                 group.getGroupId(), principal.getTelegramId())) return;
         throw new AccessDeniedException("You do not have access to group: " + group.getGroupId());
     }
 
-    /**
-     * Resolves the plan to use for feature gate checks on a given group.
-     * For group admins who are not the owner, features are gated by the group owner's plan,
-     * not the admin's own plan (the admin may be on FREE while the owner is on PRO).
-     */
     private SubscriptionPlan resolveEffectivePlan(AdminUserDetails principal, Group group) {
         if (principal.isSuperAdmin()) return SubscriptionPlan.ENTERPRISE;
         if (principal.getOwnerId() != null && principal.getOwnerId().equals(group.getOwnerId())) {
             return principal.getPlan();
         }
-        // Group admin — use the owner's plan
         return subscriptionService.getActivePlan(group.getOwnerId());
     }
 
     private GroupSummaryDto toSummary(Group group) {
-        BotMood mood = botMoodRepository
-                .findByGroupId(group.getGroupId())
-                .orElseGet(() -> defaultMood(group.getGroupId()));
-
         int activeDirectives = ownerDirectiveRepository
                 .findActiveByGroupId(group.getGroupId(), OffsetDateTime.now())
                 .size();
@@ -327,8 +288,6 @@ public class AdminGroupService {
                 group.getTitle(),
                 group.getActive(),
                 memberCount,
-                mood.getMood(),
-                mood.getEnergy(),
                 activeDirectives,
                 group.getLastActiveAt(),
                 group.getOnboardingStatus(),
@@ -346,10 +305,6 @@ public class AdminGroupService {
         );
     }
 
-    private AdminDtos.BotMoodDto toMoodDto(BotMood m) {
-        return new AdminDtos.BotMoodDto(m.getMood(), m.getEnergy(), m.getReason(), m.getUpdatedAt());
-    }
-
     private Group requireGroup(Long groupId) {
         return groupRepository.findByGroupId(groupId)
                 .orElseThrow(() -> new NoSuchElementException(
@@ -363,14 +318,5 @@ public class AdminGroupService {
                 .baseMood("neutral")
                 .responseRate((short) 50)
                 .build();
-    }
-
-    private BotMood defaultMood(Long groupId) {
-        BotMood m = new BotMood();
-        m.setGroupId(groupId);
-        m.setMood("neutral");
-        m.setEnergy((short) 60);
-        m.setUpdatedAt(OffsetDateTime.now());
-        return m;
     }
 }

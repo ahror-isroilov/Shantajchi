@@ -13,10 +13,7 @@ import uz.zyrak.admin.bots.BotInteractionClassifier;
 import uz.zyrak.gemini.GeminiUnavailableException;
 import uz.zyrak.gemini.TokenBudgetExceededException;
 import uz.zyrak.media.MediaDecision;
-import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
-
-import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @Service
@@ -28,8 +25,6 @@ public class BotResponseService {
     private final ChatContextBuffer contextBuffer;
     private final BotInteractionClassifier interactionClassifier;
     private final String botName;
-
-    private static final double MIMIC_PROB = 0.20;
 
     public BotResponseService(GeminiService geminiService,
                               TelegramClient telegramClient,
@@ -96,10 +91,6 @@ public class BotResponseService {
                 });
     }
 
-    /**
-     * Called when the user intentionally asked about a YouTube video.
-     * Passes the video URL as a native Gemini video part.
-     */
     public void handleVideoReply(Long groupId, Message incomingMsg,
                                  String senderName, String youtubeUrl, BotContext ctx) {
         String chatId = incomingMsg.getChatId().toString();
@@ -118,7 +109,6 @@ public class BotResponseService {
                 })
                 .exceptionally(ex -> {
                     log.warn("[BotResponse] generateReplyWithVideo failed for url={}: {}", youtubeUrl, ex.getMessage());
-                    // Fall back to plain reply without video context
                     geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx)
                             .thenAccept(reply -> {
                                 if (reply != null && !reply.isBlank())
@@ -132,11 +122,6 @@ public class BotResponseService {
         handleDirectReply(groupId, incomingMsg, null);
     }
 
-    /**
-     * Handles a direct reply in a private DM conversation with a white-label business bot.
-     * Uses generateDmReply which assembles DM-aware context (no group-size block, private chat marker).
-     * The chatId is the user's own Telegram ID (positive number).
-     */
     public void handleDirectDmReply(Message incomingMsg, BotContext ctx) {
         Long userId = incomingMsg.getChatId();
         String chatIdStr = userId.toString();
@@ -175,11 +160,6 @@ public class BotResponseService {
                 });
     }
 
-    /**
-     * Generates and sends a dynamic cutoff notice to a user who crossed the chit-chat threshold
-     * on a white-label bot. The reply is produced through the normal assembly pipeline so it
-     * comes out in the bot's configured voice, business name, and escalation contact.
-     */
     public void handleCutoffReply(Long groupId, Message incomingMsg, BotContext ctx) {
         String chatId = incomingMsg.getChatId().toString();
         String senderName = resolveSenderName(incomingMsg);
@@ -240,13 +220,12 @@ public class BotResponseService {
 
     public void generateAndSend(Long groupId, String chatId,
                                 TriggerReason reason,
-                                ConversationState state,
                                 BotContext ctx) {
-        log.info("[BotResponse] Proactive. chatId={} reason={} state={}", chatId, reason, state.state());
+        log.info("[BotResponse] Proactive. chatId={} reason={}", chatId, reason);
         TelegramClient client = resolveClient(ctx);
         String effectiveBotName = ctx != null ? ctx.effectiveName() : botName;
 
-        MediaDecision decision = mediaDecisionEngine.decideProactive(state, reason, groupId);
+        MediaDecision decision = mediaDecisionEngine.decideProactive(reason, groupId);
 
         if (decision.isMediaOnly()) {
             log.info("[BotResponse] MEDIA_ONLY — skipping Gemini for chatId={}", chatId);
@@ -256,11 +235,7 @@ public class BotResponseService {
 
         sendChatAction(chatId, client);
 
-        var replyFuture = shouldMimic(state)
-                ? geminiService.generateMimic(groupId, chatId, reason, state, state.hotParticipant(), ctx)
-                : geminiService.generateProactive(groupId, chatId, reason, state, ctx);
-
-        replyFuture
+        geminiService.generateProactive(groupId, chatId, reason, ctx)
                 .thenAccept(reply -> {
                     if (reply == null || reply.isBlank()) {
                         if (decision.hasMedia()) sendMedia(chatId, decision, client);
@@ -287,7 +262,7 @@ public class BotResponseService {
                             sendText(chatId, reply, null, client, effectiveBotName);
                             Thread.ofVirtual().start(() -> {
                                 MediaDecision async = mediaDecisionEngine.decideAmbiguous(
-                                        reply, chatId, state, groupId);
+                                        reply, chatId, groupId);
                                 if (async.hasMedia()) {
                                     sleep(async.delayMs());
                                     sendMedia(chatId, async, client);
@@ -313,10 +288,8 @@ public class BotResponseService {
                 });
     }
 
-    public void generateAndSend(Long groupId, String chatId,
-                                TriggerReason reason,
-                                ConversationState state) {
-        generateAndSend(groupId, chatId, reason, state, null);
+    public void generateAndSend(Long groupId, String chatId, TriggerReason reason) {
+        generateAndSend(groupId, chatId, reason, null);
     }
 
     private void sendMedia(String chatId, MediaDecision decision, TelegramClient client) {
@@ -337,10 +310,6 @@ public class BotResponseService {
         }
     }
 
-    /**
-     * Primary sendText — used internally with full context.
-     * Pushes sent message into context buffer so the bot can reference what it just said.
-     */
     private void sendText(String chatId, String text, Integer replyToMessageId,
                           TelegramClient client, String effectiveBotName) {
         if (text == null || text.isBlank()) return;
@@ -383,18 +352,8 @@ public class BotResponseService {
         }
     }
 
-    /**
-     * Returns the white-label bot's client if ctx is present, otherwise the main bot's client.
-     */
     private TelegramClient resolveClient(BotContext ctx) {
         return (ctx != null && ctx.client() != null) ? ctx.client() : mainTelegramClient;
-    }
-
-    private boolean shouldMimic(ConversationState state) {
-        if (state == null) return false;
-        if (state.hotParticipant() == null || state.hotParticipant().isBlank()) return false;
-        if (state.is("DEAD") || state.is("CASUAL")) return false;
-        return ThreadLocalRandom.current().nextDouble() < MIMIC_PROB;
     }
 
     private void sleep(int ms) {

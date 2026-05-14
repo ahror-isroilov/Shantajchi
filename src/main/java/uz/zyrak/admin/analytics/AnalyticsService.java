@@ -9,8 +9,6 @@ import uz.zyrak.admin.bots.RegisteredBotRepository;
 import uz.zyrak.admin.dto.AdminDtos.AnalyticsSummaryDto;
 import uz.zyrak.admin.dto.AdminDtos.PlanLimitsDto;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
-import uz.zyrak.bot.BotMood;
-import uz.zyrak.bot.repository.BotMoodRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.OwnerDirectiveRepository;
 import uz.zyrak.group.repository.GroupRepository;
@@ -19,7 +17,6 @@ import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -28,7 +25,6 @@ public class AnalyticsService {
     private final GroupRepository groupRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final OwnerDirectiveRepository ownerDirectiveRepository;
-    private final BotMoodRepository botMoodRepository;
     private final RegisteredBotRepository registeredBotRepository;
 
     @Transactional(readOnly = true)
@@ -54,10 +50,7 @@ public class AnalyticsService {
         // Single aggregate COUNT query instead of N findActiveByGroupId() calls
         long activeDirectives = ownerDirectiveRepository.countActiveByGroupIdIn(visibleGroupIds, now);
 
-        // Single IN query for all moods at once instead of N findByGroupId() calls
-        Map<String, Long> moodDistribution = botMoodRepository.findByGroupIdIn(visibleGroupIds)
-                .stream()
-                .collect(Collectors.groupingBy(BotMood::getMood, Collectors.counting()));
+        Map<String, Long> moodDistribution = Collections.emptyMap();
 
         List<RegisteredBot> bots = principal.isSuperAdmin()
                 ? registeredBotRepository.findAllByActiveTrue()

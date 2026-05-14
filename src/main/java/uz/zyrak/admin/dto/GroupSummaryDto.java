@@ -7,8 +7,6 @@ public record GroupSummaryDto(
         String title,
         boolean active,
         long memberCount,
-        String currentMood,
-        long energy,
         long activeDirectives,
         OffsetDateTime lastActiveAt,
         String onboardingStatus,
@@ -16,19 +14,19 @@ public record GroupSummaryDto(
         OffsetDateTime lastVerifiedAt,
         AdminDtos.TokenUsageDto tokenUsage
 ) {
-    // 11-arg JPQL-compatible constructor — tokenUsage defaults to null, populated in service
+    // 9-arg JPQL-compatible constructor — tokenUsage defaults to null, populated in service
     public GroupSummaryDto(Long groupId, String title, boolean active,
-                           long memberCount, String currentMood, long energy,
+                           long memberCount,
                            long activeDirectives, OffsetDateTime lastActiveAt,
                            String onboardingStatus, String onboardingNotes,
                            OffsetDateTime lastVerifiedAt) {
-        this(groupId, title, active, memberCount, currentMood, energy,
+        this(groupId, title, active, memberCount,
                 activeDirectives, lastActiveAt, onboardingStatus, onboardingNotes,
                 lastVerifiedAt, null);
     }
 
     public GroupSummaryDto withTokenUsage(AdminDtos.TokenUsageDto usage) {
-        return new GroupSummaryDto(groupId, title, active, memberCount, currentMood, energy,
+        return new GroupSummaryDto(groupId, title, active, memberCount,
                 activeDirectives, lastActiveAt, onboardingStatus, onboardingNotes,
                 lastVerifiedAt, usage);
     }

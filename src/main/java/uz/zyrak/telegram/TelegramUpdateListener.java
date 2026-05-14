@@ -18,9 +18,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.BotContext;
 import uz.zyrak.admin.bots.BotRegistryService;
 import uz.zyrak.admin.bots.PersonaTemplate;
-import uz.zyrak.bot.service.KnowledgeUpdateService;
 import uz.zyrak.bot.service.MemberKnowledgeService;
-import uz.zyrak.bot.service.MoodUpdateService;
 import uz.zyrak.bot.service.OwnerIntentClassifier;
 import uz.zyrak.group.GroupAdminSyncService;
 import uz.zyrak.group.GroupService;
@@ -48,10 +46,7 @@ public class TelegramUpdateListener {
     private final BusinessDecisionEngine businessDecisionEngine;
     private final BotResponseService botResponseService;
     private final ChatContextBuffer contextBuffer;
-    private final MoodUpdateService moodUpdateService;
-    private final KnowledgeUpdateService knowledgeUpdateService;
     private final MemberKnowledgeService memberKnowledgeService;
-    private final ConversationStateService conversationStateService;
     private final StringRedisTemplate redis;
     private final MediaPreprocessor mediaPreprocessor;
     private final TelegramClient mainTelegramClient;
@@ -74,10 +69,7 @@ public class TelegramUpdateListener {
                                   BusinessDecisionEngine businessDecisionEngine,
                                   BotResponseService botResponseService,
                                   ChatContextBuffer contextBuffer,
-                                  MoodUpdateService moodUpdateService,
-                                  KnowledgeUpdateService knowledgeUpdateService,
                                   MemberKnowledgeService memberKnowledgeService,
-                                  ConversationStateService conversationStateService,
                                   StringRedisTemplate redis,
                                   MediaPreprocessor mediaPreprocessor,
                                   TelegramClient telegramClient,
@@ -93,10 +85,7 @@ public class TelegramUpdateListener {
         this.businessDecisionEngine = businessDecisionEngine;
         this.botResponseService = botResponseService;
         this.contextBuffer = contextBuffer;
-        this.moodUpdateService = moodUpdateService;
-        this.knowledgeUpdateService = knowledgeUpdateService;
         this.memberKnowledgeService = memberKnowledgeService;
-        this.conversationStateService = conversationStateService;
         this.redis = redis;
         this.mediaPreprocessor = mediaPreprocessor;
         this.mainTelegramClient = telegramClient;
@@ -139,8 +128,6 @@ public class TelegramUpdateListener {
                 handleStart(chatId, msg, ctx);
                 return;
             }
-            // Private DM — only white-label business bots respond here.
-            // Plan must be BUSINESS+ and bot owner must have dm_replies_enabled.
             if (ctx.isWhiteLabel() && ctx.isBusinessPersona()) {
                 onWhiteLabelDm(msg, ctx);
             }
@@ -151,15 +138,12 @@ public class TelegramUpdateListener {
             if (ctx.isBusinessPersona()) {
                 onWhiteLabelMessage(msg, ctx);
             } else {
-                // Chit-chat custom persona — behaves like Zyrak using the bot's own client
                 onZyrakMessage(msg, ctx);
             }
         } else {
             onZyrakMessage(msg, ctx);
         }
     }
-
-    // White-label business bot — private DM flow
 
     private void onWhiteLabelDm(Message msg, BotContext ctx) {
         Long userId = msg.getChatId();
@@ -171,8 +155,6 @@ public class TelegramUpdateListener {
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
 
-        // Plan gate — dm_replies_enabled is checked inside BotRegistryService when building BotContext.
-        // Double-check here using the registered bot owner's active plan.
         if (!isDmAllowed(ctx)) {
             log.debug("[Listener][DM] Bot={} DM not allowed — plan gate or feature disabled", ctx.botUsername());
             return;
@@ -194,8 +176,6 @@ public class TelegramUpdateListener {
 
         touchWhiteLabelActivity(userId, chatIdStr);
 
-        // In DMs every message is inherently addressed to the bot — always reply.
-        // Still run through the chit-chat guard so off-topic users in DMs are handled correctly.
         BusinessDecisionEngine.DirectEngagementDecision decision =
                 businessDecisionEngine.decideForDirectEngagement(userId, chatIdStr, msg, ctx);
 
@@ -220,8 +200,6 @@ public class TelegramUpdateListener {
         }
     }
 
-    // White-label business bot message flow
-
     private void onWhiteLabelMessage(Message msg, BotContext ctx) {
         Long chatId = msg.getChatId();
         String chatIdStr = String.valueOf(chatId);
@@ -236,12 +214,10 @@ public class TelegramUpdateListener {
         log.info("[Listener][WL] bot=@{} group={} sender={} hasText={} hasVoice={} hasPhoto={}",
                 ctx.botUsername(), chatId, sender, hasText, hasVoice, hasPhoto);
 
-        // Push to context buffer
         handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
 
         touchWhiteLabelActivity(chatId, chatIdStr);
 
-        // Direct mention or reply to bot — run through chit-chat guard before replying
         boolean directMention = hasText && isDirectMention(msg.getText(), ctx);
         boolean replyToBot = isReplyToBot(msg, ctx);
 
@@ -264,15 +240,11 @@ public class TelegramUpdateListener {
             return;
         }
 
-        // Voice with caption — already handled by processVoiceSync
         if (hasVoice || hasPhoto) return;
 
-        // Plain text — run through BusinessDecisionEngine classifier
         log.info("[Listener][WL] Plain text → BusinessDecisionEngine");
         businessDecisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
     }
-
-    // Zyrak main bot message flow
 
     private void onZyrakMessage(Message msg, BotContext ctx) {
         Long chatId = msg.getChatId();
@@ -282,9 +254,6 @@ public class TelegramUpdateListener {
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
         String replyToName = resolveReplyToName(msg);
 
-        // White-label chit-chat bots don't have rows in the `groups` table —
-        // their group membership is tracked via registered_bots.group_id.
-        // The BotContext being non-null already guarantees the group is valid.
         if (!ctx.isWhiteLabel() && !groupService.isActiveGroup(chatId)) {
             log.info("[Listener] Unregistered group {} — ignoring", chatId);
             return;
@@ -295,8 +264,6 @@ public class TelegramUpdateListener {
         boolean hasPhoto = msg.hasPhoto();
         if (!hasText && !hasVoice && !hasPhoto) return;
 
-        // YouTube video context — check before directive/decision engine
-        // Only fires when the user is clearly asking about the video, not just sharing a link
         if (hasText) {
             String youtubeUrl = youTubeExtractor.extractIfIntentional(msg);
             if (youtubeUrl != null) {
@@ -307,7 +274,6 @@ public class TelegramUpdateListener {
             }
         }
 
-        // Directive check — only for main Zyrak bot groups (not white-label chit-chat)
         if (!ctx.isWhiteLabel() && userId != null && isAddressedToBot(msg, ctx)) {
             Optional<Long> ownerId = groupService.getOwnerId(chatId);
             boolean isOwner = ownerId.isPresent() && ownerId.get().equals(userId);
@@ -319,7 +285,6 @@ public class TelegramUpdateListener {
                     && subscriptionService.getActivePlan(ownerId.get()).canUseDirectives());
 
             if (canRunDirective) {
-                // For plan check inside classifier, pass the owner's id (not the admin's)
                 Long directiveIssuerId = isOwner ? userId : ownerId.get();
 
                 String textToClassify = hasVoice
@@ -338,18 +303,15 @@ public class TelegramUpdateListener {
 
                 if (hasVoice && textToClassify != null) {
                     touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
-                    conversationStateService.maybeSnapshot(chatId, chatIdStr);
                     decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
                     return;
                 }
             }
         }
 
-        // Push to context buffer
         handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
 
         touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
-        conversationStateService.maybeSnapshot(chatId, chatIdStr);
 
         if (hasVoice || hasPhoto) {
             if (msg.getCaption() == null || msg.getCaption().isBlank()) {
@@ -389,8 +351,6 @@ public class TelegramUpdateListener {
         }
     }
 
-    // Activity tracking
-
     private void touchWhiteLabelActivity(Long chatId, String chatIdStr) {
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
@@ -400,23 +360,17 @@ public class TelegramUpdateListener {
 
     private void touchZyrakActivity(Long chatId, String chatIdStr, Long userId,
                                     String sender, String username, BotContext ctx) {
-        // Redis timestamp update — applies to all groups including white-label chit-chat bots
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
                 String.valueOf(Instant.now().getEpochSecond())
         );
 
-        // DB-backed operations are scoped to the `groups` table and only apply to Zyrak groups.
-        // White-label bot groups are tracked in `registered_bots`, not `groups` — skip to avoid FK violations.
         if (ctx != null && ctx.isWhiteLabel()) return;
 
         groupService.touchLastActive(chatId);
         if (userId != null) {
-            memberKnowledgeService.upsertMember(
-                    chatId, userId, sender, username, null, null, null, null, null);
+            memberKnowledgeService.upsertMember(chatId, userId, sender, username, null);
         }
-        moodUpdateService.maybeUpdate(chatId, chatIdStr);
-        knowledgeUpdateService.maybeUpdate(chatId, chatIdStr);
     }
 
     private void handleStart(Long chatId, Message msg, BotContext ctx) {
@@ -472,8 +426,6 @@ public class TelegramUpdateListener {
             log.warn("[Listener] White-label start message failed for chatId={}: {}", chatId, e.getMessage());
         }
     }
-
-    // Helpers
 
     private boolean isAddressedToBot(Message msg, BotContext ctx) {
         return isDirectMention(msg.getText(), ctx)

@@ -5,18 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.bot.MemberProfile;
-import uz.zyrak.bot.MemberQuote;
 import uz.zyrak.bot.repository.MemberProfileRepository;
-import uz.zyrak.bot.repository.MemberQuoteRepository;
-import uz.zyrak.group.Group;
 import uz.zyrak.group.GroupLore;
 import uz.zyrak.group.GroupLoreId;
 import uz.zyrak.group.repository.GroupLoreRepository;
-import uz.zyrak.group.repository.GroupRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -26,31 +21,21 @@ import java.util.stream.Collectors;
 public class MemberKnowledgeService {
 
     private final MemberProfileRepository memberProfileRepository;
-    private final MemberQuoteRepository   memberQuoteRepository;
-    private final GroupLoreRepository     groupLoreRepository;
-    private final GroupRepository         groupRepository;
+    private final GroupLoreRepository groupLoreRepository;
 
-    private static final int MAX_QUOTES_PER_MEMBER = 5;
-
+    private static final int MAX_PROFILES_IN_CONTEXT = 6;
 
     @Transactional
     public void upsertMember(Long groupId, Long userId, String name,
-                             String username, String traits, String botAttitude,
-                             String speechStyle, String catchphrases,
-                             String jokePatterns) {
+                             String username, String traits) {
         memberProfileRepository.upsert(
                 groupId, userId, name, username, traits,
-                botAttitude, speechStyle, catchphrases, jokePatterns,
+                null, null, null, null,
                 OffsetDateTime.now()
         );
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);
     }
 
-    /**
-     * Resolves a Telegram @username to a stable user_id within a group.
-     * Returns null if the username has never been seen in this group.
-     * Used by OwnerDirectiveService when saving user-targeted directives.
-     */
     @Transactional(readOnly = true)
     public Long resolveUserIdByUsername(Long groupId, String username) {
         if (username == null || username.isBlank()) return null;
@@ -59,23 +44,6 @@ public class MemberKnowledgeService {
                 .map(p -> p.getId().getUserId())
                 .orElse(null);
     }
-
-
-    @Transactional
-    public void addQuote(Long groupId, Long userId, String quote) {
-        if (quote == null || quote.isBlank()) return;
-
-        Group group = resolveGroup(groupId);
-        memberQuoteRepository.save(MemberQuote.builder()
-                .group(group)
-                .userId(userId)
-                .quote(quote)
-                .build());
-
-        memberQuoteRepository.pruneOldest(groupId, userId, MAX_QUOTES_PER_MEMBER);
-        log.debug("[Knowledge] Saved quote for user={} in group={}", userId, groupId);
-    }
-
 
     @Transactional
     public void upsertLore(Long groupId, String key, String summary, String type) {
@@ -92,17 +60,6 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted lore: group={} key={} type={}", groupId, key, type);
     }
 
-
-    private static final int MAX_PROFILES_IN_CONTEXT = 6;
-
-    /**
-     * Builds a member profile block filtered to active participants only.
-     * Prevents prompt bloat in large groups: instead of injecting all 25+ member
-     * profiles on every call, we inject only the members who appear in the recent
-     * message buffer, capped at MAX_PROFILES_IN_CONTEXT.
-     *
-     * Falls back to most-recently-updated profiles if buffer yields fewer than the cap.
-     */
     @Transactional(readOnly = true)
     public String buildMemberBlock(Long groupId) {
         return buildMemberBlockForParticipants(groupId, null);
@@ -115,7 +72,6 @@ public class MemberKnowledgeService {
         List<MemberProfile> toRender;
 
         if (recentUsernames != null && !recentUsernames.isEmpty()) {
-            // Priority 1: members who appeared in recent messages
             List<MemberProfile> active = all.stream()
                     .filter(p -> p.getUsername() != null
                             && recentUsernames.contains(p.getUsername().toLowerCase()))
@@ -142,7 +98,6 @@ public class MemberKnowledgeService {
                 toRender = active;
             }
         } else {
-            // No participant filter — still cap to MAX to bound prompt size
             toRender = all.size() <= MAX_PROFILES_IN_CONTEXT ? all
                     : all.stream()
                       .sorted((a, b) -> {
@@ -159,25 +114,6 @@ public class MemberKnowledgeService {
             sb.append("- ").append(p.getName());
             if (p.getTraits() != null && !p.getTraits().isBlank())
                 sb.append(": ").append(p.getTraits());
-            if (p.getBotAttitude() != null && !p.getBotAttitude().isBlank())
-                sb.append(" | Bot attitude: ").append(p.getBotAttitude());
-            if (p.getSpeechStyle() != null && !p.getSpeechStyle().isBlank())
-                sb.append(" | How they write: ").append(p.getSpeechStyle());
-            if (p.getCatchphrases() != null && !p.getCatchphrases().isBlank())
-                sb.append(" | Catchphrases: ").append(p.getCatchphrases());
-            if (p.getJokePatterns() != null && !p.getJokePatterns().isBlank())
-                sb.append(" | Jokes: ").append(p.getJokePatterns());
-
-            List<MemberQuote> quotes = memberQuoteRepository
-                    .findTop5ByGroupGroupIdAndUserIdOrderByRecordedAtDesc(
-                            groupId, p.getId().getUserId());
-            if (!quotes.isEmpty()) {
-                String samples = quotes.stream()
-                        .limit(3)
-                        .map(q -> "\"" + q.getQuote() + "\"")
-                        .collect(Collectors.joining(", "));
-                sb.append(" | Examples: ").append(samples);
-            }
             sb.append("\n");
         }
         sb.append("[END GROUP MEMBERS]");
@@ -230,12 +166,5 @@ public class MemberKnowledgeService {
                 buildMemberBlockForParticipants(groupId, recentUsernames),
                 buildLoreBlock(groupId)
         );
-    }
-
-
-    private Group resolveGroup(Long telegramGroupId) {
-        return groupRepository.findByGroupId(telegramGroupId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        "Group not found for Telegram ID: " + telegramGroupId));
     }
 }

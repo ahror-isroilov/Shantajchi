@@ -52,7 +52,6 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 SELECT new uz.zyrak.admin.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
-                    bm.mood, bm.energy,
                     COUNT(DISTINCT od),
                     g.lastActiveAt,
                     g.onboardingStatus,
@@ -60,10 +59,9 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                     g.lastVerifiedAt
                 )
                 FROM Group g
-                LEFT JOIN BotMood bm ON bm.groupId = g.groupId
                 LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
-                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                GROUP BY g.groupId, g.title, g.active,
                          g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
             """)
     Page<GroupSummaryDto> findAllGroupSummaries(@Param("now") OffsetDateTime now, Pageable pageable);
@@ -72,7 +70,6 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 SELECT new uz.zyrak.admin.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
-                    bm.mood, bm.energy,
                     COUNT(DISTINCT od),
                     g.lastActiveAt,
                     g.onboardingStatus,
@@ -80,11 +77,10 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                     g.lastVerifiedAt
                 )
                 FROM Group g
-                LEFT JOIN BotMood bm ON bm.groupId = g.groupId
                 LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
                 WHERE g.ownerId = :ownerId
-                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                GROUP BY g.groupId, g.title, g.active,
                          g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
             """)
     Page<GroupSummaryDto> findGroupSummariesByOwnerId(
@@ -96,7 +92,6 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 SELECT new uz.zyrak.admin.dto.GroupSummaryDto(
                     g.groupId, g.title, g.active,
                     COUNT(DISTINCT mp),
-                    bm.mood, bm.energy,
                     COUNT(DISTINCT od),
                     g.lastActiveAt,
                     g.onboardingStatus,
@@ -105,11 +100,10 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
                 )
                 FROM Group g
                 JOIN GroupTelegramAdmin gta ON gta.id.groupId = g.groupId
-                LEFT JOIN BotMood bm ON bm.groupId = g.groupId
                 LEFT JOIN MemberProfile mp ON mp.id.groupId = g.groupId
                 LEFT JOIN OwnerDirective od ON od.group.groupId = g.groupId AND od.expiresAt > :now
                 WHERE gta.id.telegramUserId = :telegramUserId
-                GROUP BY g.groupId, g.title, g.active, bm.mood, bm.energy,
+                GROUP BY g.groupId, g.title, g.active,
                          g.lastActiveAt, g.onboardingStatus, g.onboardingNotes, g.lastVerifiedAt
             """)
     Page<GroupSummaryDto> findGroupSummariesByTelegramUserId(

@@ -11,8 +11,6 @@ import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.OnboardingVerifierService;
 import uz.zyrak.admin.bots.OnboardingVerifierService.OnboardingResult;
-import uz.zyrak.bot.BotMood;
-import uz.zyrak.bot.repository.BotMoodRepository;
 import uz.zyrak.group.repository.GroupConfigRepository;
 import uz.zyrak.group.repository.GroupRepository;
 
@@ -27,7 +25,6 @@ public class GroupService {
 
     private final GroupRepository groupRepository;
     private final GroupConfigRepository groupConfigRepository;
-    private final BotMoodRepository botMoodRepository;
     private final TelegramClient telegramClient;
     private final OnboardingVerifierService verifier;
     private final GroupAdminSyncService groupAdminSyncService;
@@ -78,14 +75,6 @@ public class GroupService {
                     .responseRate((short) 50)
                     .build();
             groupConfigRepository.saveAndFlush(config);
-
-            BotMood mood = BotMood.builder()
-                    .groupId(groupId)
-                    .mood("neutral")
-                    .energy((short) 60)
-                    .reason("Just joined the group.")
-                    .build();
-            botMoodRepository.save(mood);
 
             log.info("[GroupService] Registered new group {} ({}) owner={}", groupId, title, ownerId);
         }

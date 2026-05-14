@@ -1,6 +1,5 @@
 package uz.zyrak.service;
 
-
 import uz.zyrak.gemini.GeminiKeyPool;
 import com.google.genai.types.Content;
 import com.google.genai.types.GenerateContentResponse;
@@ -14,35 +13,11 @@ import uz.zyrak.media.MediaGroup;
 import uz.zyrak.media.MediaStore;
 import uz.zyrak.media.MediaType;
 import uz.zyrak.group.GroupConfigService;
-import uz.zyrak.service.ConversationStateService.ConversationState;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Decides what media, if any, to send alongside (or instead of) a text reply.
- * <p>
- * This is the ONLY place that picks media groups and modes. Gemini no longer
- * controls media — the [ST:x] / [GIF:x] / [VOICE:x] tag system is gone.
- * <p>
- * Two decision paths:
- * <p>
- * Path A — Rule-based (ConversationState + TriggerReason)
- * Fast, deterministic, no API call. Used for clear-cut states:
- * ROAST_BATTLE, JOINT_LAUGH, SILENCE_WAKER, and any state with
- * momentum >= 80.
- * <p>
- * Path B — Gemini sentiment scan (async, fires after text is sent)
- * For ambiguous states (CASUAL, BUILDING, DEBATE). Sends the bot's
- * own reply text + last 5 messages to a micro-prompt asking for a
- * single emotion label. Maps that label to a group + probability roll.
- * Uses the lite model — cheapest model, one-word output.
- * <p>
- * Callers:
- * BotResponseService.generateAndSend()   — proactive path, receives state
- * BotResponseService.handleDirectReply() — direct reply path, state may be null
- */
 @Slf4j
 @Service
 public class MediaDecisionEngine {
@@ -53,17 +28,8 @@ public class MediaDecisionEngine {
     private final GeminiKeyPool      keyPool;
     private final String             liteModel;
 
-
-    // ROAST_BATTLE
-    private static final double ROAST_MEDIA_ONLY_PROB = 0.25; // pure sticker, no text
-    private static final double ROAST_TEXT_THEN_MEDIA = 0.55; // text + sticker after
-    // JOINT_LAUGH
-    private static final double LAUGH_MEDIA_ONLY_PROB = 0.20; // pure GIF drop
-    private static final double LAUGH_TEXT_THEN_MEDIA = 0.45;
     // SILENCE_WAKER
-    private static final double SILENCE_MEDIA_ONLY_PROB = 0.35; // voice or sticker wakeup
-    // BUILDING
-    private static final double BUILDING_TEXT_THEN_MEDIA = 0.30;
+    private static final double SILENCE_MEDIA_ONLY_PROB = 0.35;
     // Ambiguous states (Path B result)
     private static final double SENTIMENT_MEDIA_PROB = 0.40;
     // Direct replies
@@ -77,12 +43,12 @@ public class MediaDecisionEngine {
 
     private static final String SENTIMENT_PROMPT = """
             You are classifying the emotional tone of a short chat excerpt.
-            
+
             Read the messages and return EXACTLY ONE word from this list:
             lmao | roast | cringe | clown | fire | respect | award | aura |
             npc | malades | sad | wtf | awkward | excited | weird | agree |
             disgusted | disappointed | politician | none
-            
+
             Pick the word that best matches the dominant emotion in the chat.
             Return "none" if no strong emotion is present.
             Output only the single word — nothing else, no punctuation.
@@ -102,86 +68,26 @@ public class MediaDecisionEngine {
         this.keyPool            = keyPool;
     }
 
-    /**
-     * Proactive path — called before text generation.
-     * Returns a decision synchronously so BotResponseService knows immediately
-     * whether to skip Gemini (MEDIA_ONLY) or proceed with text generation.
-     * <p>
-     * For ambiguous states, returns TEXT_ONLY here and lets
-     * decideAmbiguousAsync() fire after text is sent.
-     */
-    public MediaDecision decideProactive(ConversationState state, TriggerReason reason,
-                                         Long groupId) {
+    public MediaDecision decideProactive(TriggerReason reason, Long groupId) {
         if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
-        return switch (state.state()) {
 
-            case "ROAST_BATTLE" -> {
-                double roll = roll();
-                if (roll < ROAST_MEDIA_ONLY_PROB) {
-                    yield resolveIfEnabled(Mode.MEDIA_ONLY, pickRoastType(), pickRoastGroup(), 0, groupId);
-                }
-                if (roll < ROAST_MEDIA_ONLY_PROB + ROAST_TEXT_THEN_MEDIA) {
-                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, pickRoastType(), pickRoastGroup(), shortDelay(), groupId);
-                }
-                yield MediaDecision.textOnly();
+        if (reason == TriggerReason.SILENCE_WAKER) {
+            if (roll() < SILENCE_MEDIA_ONLY_PROB) {
+                boolean useVoice = roll() < 0.4;
+                MediaType type   = useVoice ? MediaType.VOICE : MediaType.ST;
+                MediaGroup group = useVoice
+                        ? pickFrom(MediaGroup.wtf, MediaGroup.awkward) : MediaGroup.npc;
+                return resolveIfEnabled(Mode.MEDIA_ONLY, type, group, 0, groupId);
             }
-
-            case "JOINT_LAUGH" -> {
-                double roll = roll();
-                if (roll < LAUGH_MEDIA_ONLY_PROB) {
-                    yield resolveIfEnabled(Mode.MEDIA_ONLY, MediaType.GIF, MediaGroup.lmao, 0, groupId);
-                }
-                if (roll < LAUGH_MEDIA_ONLY_PROB + LAUGH_TEXT_THEN_MEDIA) {
-                    MediaType t = roll() < 0.5 ? MediaType.ST : MediaType.GIF;
-                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, t, MediaGroup.lmao, shortDelay(), groupId);
-                }
-                yield MediaDecision.textOnly();
+            if (roll() < 0.30) {
+                return resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
+                        pickFrom(MediaGroup.npc, MediaGroup.wtf), shortDelay(), groupId);
             }
+        }
 
-            case "SILENCE_WAKER" -> {
-                if (roll() < SILENCE_MEDIA_ONLY_PROB) {
-                    boolean useVoice = roll() < 0.4;
-                    MediaType type   = useVoice ? MediaType.VOICE : MediaType.ST;
-                    MediaGroup group = useVoice
-                            ? pickFrom(MediaGroup.wtf, MediaGroup.awkward) : MediaGroup.npc;
-                    yield resolveIfEnabled(Mode.MEDIA_ONLY, type, group, 0, groupId);
-                }
-                if (roll() < 0.30) {
-                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
-                            pickFrom(MediaGroup.npc, MediaGroup.wtf), shortDelay(), groupId);
-                }
-                yield MediaDecision.textOnly();
-            }
-
-            case "BUILDING" -> {
-                if (roll() < BUILDING_TEXT_THEN_MEDIA) {
-                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
-                            pickFrom(MediaGroup.fire, MediaGroup.excited), shortDelay(), groupId);
-                }
-                yield MediaDecision.textOnly();
-            }
-
-            case "DEBATE" -> {
-                if (roll() < 0.20) {
-                    yield resolveIfEnabled(Mode.TEXT_THEN_MEDIA, MediaType.ST,
-                            pickFrom(MediaGroup.aura, MediaGroup.politician, MediaGroup.respect),
-                            shortDelay(), groupId);
-                }
-                yield MediaDecision.textOnly();
-            }
-
-            default -> MediaDecision.textOnly();
-        };
+        return MediaDecision.textOnly();
     }
 
-    /**
-     * Direct-reply path — called after text is generated.
-     * Low base probability; uses Gemini sentiment scan on the bot's reply text
-     * to pick a contextually matching group.
-     *
-     * @param botReplyText the text the bot just sent (used as sentiment input)
-     * @param chatId       for pulling context messages
-     */
     public MediaDecision decideForDirectReply(String botReplyText, String chatId, Long groupId) {
         if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
         if (!groupConfigService.isMediaTypeEnabled(groupId, MediaType.ST)) return MediaDecision.textOnly();
@@ -193,20 +99,15 @@ public class MediaDecisionEngine {
         return resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST, group, longDelay());
     }
 
-    public MediaDecision decideAmbiguous(String botReplyText, String chatId,
-                                         ConversationState state, Long groupId) {
+    public MediaDecision decideAmbiguous(String botReplyText, String chatId, Long groupId) {
         if (groupConfigService.isAllMediaDisabled(groupId)) return MediaDecision.textOnly();
         if (roll() >= SENTIMENT_MEDIA_PROB) return MediaDecision.textOnly();
 
         MediaGroup group = scanSentiment(botReplyText, chatId);
         if (group == null) return MediaDecision.textOnly();
 
-        boolean preferGif = state.momentum() >= 50 && roll() < 0.3
-                && groupConfigService.isMediaTypeEnabled(groupId, MediaType.GIF);
-        MediaType type = preferGif ? MediaType.GIF : MediaType.ST;
-
-        if (!groupConfigService.isMediaTypeEnabled(groupId, type)) return MediaDecision.textOnly();
-        return resolve(Mode.TEXT_THEN_MEDIA, type, group, longDelay());
+        if (!groupConfigService.isMediaTypeEnabled(groupId, MediaType.ST)) return MediaDecision.textOnly();
+        return resolve(Mode.TEXT_THEN_MEDIA, MediaType.ST, group, longDelay());
     }
 
     private MediaGroup scanSentiment(String botReplyText, String chatId) {
@@ -270,8 +171,6 @@ public class MediaDecisionEngine {
         };
     }
 
-
-    /** Resolves media only if the type is enabled in group config. */
     private MediaDecision resolveIfEnabled(Mode mode, MediaType type, MediaGroup group,
                                            int delayMs, Long groupId) {
         if (!groupConfigService.isMediaTypeEnabled(groupId, type)) {
@@ -284,30 +183,16 @@ public class MediaDecisionEngine {
     private MediaDecision resolve(Mode mode, MediaType type, MediaGroup group, int delayMs) {
         String fileId = mediaStore.randomFileId(type, group);
         if (fileId == null) {
-            // No media in library for this group — fall back to text only
             log.debug("[MediaDecision] No fileId for {}:{} — falling back to TEXT_ONLY", type, group);
             return MediaDecision.textOnly();
         }
         return new MediaDecision(mode, type, group, fileId, delayMs);
     }
 
-
-    private MediaType pickRoastType() {
-        double r = roll();
-        if (r < 0.55) return MediaType.ST;
-        if (r < 0.80) return MediaType.VOICE;
-        return MediaType.GIF;
-    }
-
-    private MediaGroup pickRoastGroup() {
-        return pickFrom(MediaGroup.roast, MediaGroup.clown, MediaGroup.lmao, MediaGroup.award);
-    }
-
     @SafeVarargs
     private <T> T pickFrom(T... options) {
         return options[ThreadLocalRandom.current().nextInt(options.length)];
     }
-
 
     private int shortDelay() {
         return ThreadLocalRandom.current().nextInt(DELAY_SHORT_MIN, DELAY_SHORT_MAX + 1);
