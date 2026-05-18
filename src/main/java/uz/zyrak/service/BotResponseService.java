@@ -51,7 +51,7 @@ public class BotResponseService {
         log.info("[BotResponse] Direct reply. chatId={} sender={} user_id={}", chatId, senderName, senderId);
         sendChatAction(chatId, client);
 
-        geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx)
+        geminiService.generateReply(groupId, chatId, senderName, senderId, text, ctx, incomingMsg)
                 .thenAccept(reply -> {
                     if (reply == null || reply.isBlank()) return;
 

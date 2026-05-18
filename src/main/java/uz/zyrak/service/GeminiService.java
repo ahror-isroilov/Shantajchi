@@ -3,6 +3,7 @@ package uz.zyrak.service;
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
 import com.google.genai.types.Content;
+import com.google.genai.types.FunctionCall;
 import com.google.genai.types.GenerateContentConfig;
 import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.GenerateContentResponseUsageMetadata;
@@ -12,10 +13,14 @@ import com.google.genai.types.Tool;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.telegram.telegrambots.meta.api.objects.message.Message;
 import uz.zyrak.admin.bots.BotContext;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.bot.service.ContextAssemblyService;
+import uz.zyrak.bot.tools.GroupToolSettings;
+import uz.zyrak.bot.tools.ToolDefinitions;
+import uz.zyrak.bot.tools.ToolExecutor;
 import uz.zyrak.gemini.GeminiCircuitBreaker;
 import uz.zyrak.gemini.GeminiKeyPool;
 import uz.zyrak.gemini.TokenBudgetExceededException;
@@ -23,7 +28,9 @@ import uz.zyrak.gemini.TokenUsageTracker;
 import uz.zyrak.group.repository.GroupRepository;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -37,6 +44,8 @@ public class GeminiService {
     private final TokenUsageTracker tokenUsageTracker;
     private final SubscriptionService subscriptionService;
     private final GroupRepository groupRepository;
+    private final ToolDefinitions toolDefinitions;
+    private final ToolExecutor toolExecutor;
     private final String modelId;
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -46,6 +55,8 @@ public class GeminiService {
             TokenUsageTracker tokenUsageTracker,
             SubscriptionService subscriptionService,
             GroupRepository groupRepository,
+            ToolDefinitions toolDefinitions,
+            ToolExecutor toolExecutor,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
         this.keyPool             = keyPool;
@@ -53,6 +64,8 @@ public class GeminiService {
         this.tokenUsageTracker   = tokenUsageTracker;
         this.subscriptionService = subscriptionService;
         this.groupRepository     = groupRepository;
+        this.toolDefinitions     = toolDefinitions;
+        this.toolExecutor        = toolExecutor;
         this.modelId             = modelId;
         log.info("[Gemini] Service initialised with model={} keyCount={}", modelId, keyPool.size());
     }
@@ -60,6 +73,17 @@ public class GeminiService {
     public CompletableFuture<String> generateReply(Long groupId, String chatId,
                                                    String senderName, Long senderId,
                                                    String userMessage, BotContext ctx) {
+        return generateReply(groupId, chatId, senderName, senderId, userMessage, ctx, null);
+    }
+
+    /**
+     * Generates a reply with optional tool execution support.
+     * When triggerMsg is provided and ctx has tool settings, Gemini function calling is enabled.
+     */
+    public CompletableFuture<String> generateReply(Long groupId, String chatId,
+                                                   String senderName, Long senderId,
+                                                   String userMessage, BotContext ctx,
+                                                   Message triggerMsg) {
         log.info("[Gemini] Reply. group={} sender={} user_id={}", groupId, senderName, senderId);
         Long botId = ctx != null ? ctx.registeredBotId() : null;
         checkCooldown(groupId, botId);
@@ -68,8 +92,14 @@ public class GeminiService {
                 .role("user")
                 .parts(List.of(Part.fromText("[" + senderName + "]: " + userMessage)))
                 .build());
+
+        // Build config with tools if enabled
+        GroupToolSettings toolSettings = ctx != null ? ctx.toolSettings() : null;
+        GenerateContentConfig config = buildConfigWithTools(systemPrompt, toolSettings);
+
         return CompletableFuture.supplyAsync(
-                () -> callGemini(modelId, contents, buildConfig(systemPrompt), groupId, botId, ctx), executor);
+                () -> callGeminiWithToolSupport(modelId, contents, config,
+                        groupId, botId, ctx, triggerMsg, chatId), executor);
     }
 
     /**
@@ -299,6 +329,118 @@ public class GeminiService {
                         .build())
                 .tools(List.of(Tool.builder().googleSearch(GoogleSearch.builder().build()).build()))
                 .build();
+    }
+
+    /**
+     * Builds config with Google Search + Gemini function calling tools when enabled.
+     */
+    private GenerateContentConfig buildConfigWithTools(String systemPrompt, GroupToolSettings toolSettings) {
+        List<Tool> tools = new ArrayList<>();
+        // Always include Google Search
+        tools.add(Tool.builder().googleSearch(GoogleSearch.builder().build()).build());
+
+        // Add function calling tools if settings exist and have tools enabled
+        if (toolSettings != null && toolSettings.hasAnyToolEnabled()) {
+            List<Tool> functionTools = toolDefinitions.buildToolsForGroup(toolSettings);
+            tools.addAll(functionTools);
+        }
+
+        return GenerateContentConfig.builder()
+                .temperature(1.2f)
+                .systemInstruction(Content.builder()
+                        .role("system")
+                        .parts(ImmutableList.of(Part.fromText(systemPrompt)))
+                        .build())
+                .tools(tools)
+                .build();
+    }
+
+    /**
+     * Calls Gemini and processes any tool calls in the response.
+     */
+    private String callGeminiWithToolSupport(String model, List<Content> contents,
+                                              GenerateContentConfig config,
+                                              Long groupId, Long botId, BotContext ctx,
+                                              Message triggerMsg, String chatId) {
+        Client client = keyPool.acquire();
+        try {
+            GenerateContentResponse response = client.models.generateContent(model, contents, config);
+            keyPool.recordSuccess();
+
+            // Record token usage
+            response.usageMetadata().ifPresent(meta -> {
+                int prompt = meta.promptTokenCount().orElse(0);
+                int output = meta.candidatesTokenCount().orElse(0);
+                if (prompt > 0 || output > 0) {
+                    SubscriptionPlan plan = resolvePlan(groupId, ctx);
+                    String keyHash = keyPool.keyHashFor(client);
+                    tokenUsageTracker.recordUsage(keyHash, model, groupId, botId, plan, prompt, output);
+                }
+            });
+
+            return processResponseWithTools(response, triggerMsg, ctx, chatId, groupId, botId);
+        } catch (Exception e) {
+            if (isRateLimitError(e)) {
+                keyPool.reportRateLimit(client);
+                log.warn("[Gemini] Rate limit hit on key, backing off: {}", e.getMessage());
+            } else {
+                keyPool.recordFailure();
+                log.error("[Gemini] Call failed: {}", e.getMessage());
+            }
+            throw e;
+        } finally {
+            keyPool.release(client);
+        }
+    }
+
+    private String processResponseWithTools(GenerateContentResponse response,
+                                            Message triggerMsg, BotContext ctx,
+                                            String chatId, Long groupId, Long botId) {
+        if (response == null) return "";
+
+        // Extract function calls using the SDK convenience method
+        ImmutableList<FunctionCall> toolCalls = response.functionCalls();
+        String textResponse = response.text();
+
+        if (toolCalls != null && !toolCalls.isEmpty()) {
+            for (FunctionCall call : toolCalls) {
+                log.info("[Gemini] Tool call: {} args={}", call.name().orElse("?"), call.args().orElse(null));
+                Optional<String> toolOutput = toolExecutor.execute(call, triggerMsg, ctx, chatId);
+
+                // Special case: summarize returns raw messages to summarize
+                if (toolOutput.isPresent() && toolOutput.get().startsWith("__SUMMARIZE__:")) {
+                    String rawMessages = toolOutput.get().substring("__SUMMARIZE__:".length());
+                    textResponse = callGeminiForSummary(rawMessages, ctx, groupId, botId);
+                } else if (toolOutput.isPresent() && (textResponse == null || textResponse.isBlank())) {
+                    textResponse = toolOutput.get();
+                }
+            }
+        }
+
+        return textResponse != null ? textResponse.trim() : "";
+    }
+
+    /**
+     * Follow-up call to summarize raw messages.
+     */
+    private String callGeminiForSummary(String rawMessages, BotContext ctx,
+                                        Long groupId, Long botId) {
+        String summaryPrompt = """
+                Summarize the following group conversation concisely in the group's language. \
+                Highlight key topics, decisions, and who said what. Be brief — 3-5 bullet points max. \
+                Use plain text with HTML formatting (<b>bold</b> for emphasis).
+
+                """ + rawMessages;
+
+        try {
+            GenerateContentResponse summaryResponse = callBackground(
+                    modelId, summaryPrompt, buildConfig("You are a helpful assistant."),
+                    groupId, botId);
+            return summaryResponse != null ? extractText(summaryResponse) : "Xulosa qilishda xatolik yuz berdi";
+        } catch (Exception e) {
+            log.error("[Gemini] Summary call failed: {}", e.getMessage());
+            return "Xulosa qilishda xatolik yuz berdi";
+        }
     }
 
     private String extractText(GenerateContentResponse response) {

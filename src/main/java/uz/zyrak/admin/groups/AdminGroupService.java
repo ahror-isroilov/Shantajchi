@@ -18,6 +18,7 @@ import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.bot.MemberProfile;
 import uz.zyrak.bot.repository.MemberProfileRepository;
 import uz.zyrak.bot.repository.OwnerDirectiveRepository;
+import uz.zyrak.bot.tools.GroupToolSettings;
 import uz.zyrak.gemini.TokenUsageTracker;
 import uz.zyrak.group.Group;
 import uz.zyrak.group.GroupConfig;
@@ -251,6 +252,35 @@ public class AdminGroupService {
         } catch (Exception e) {
             return AdminDtos.TokenUsageDto.empty(SubscriptionPlan.FREE.dailyTokenBudget());
         }
+    }
+
+    @Transactional(readOnly = true)
+    public GroupToolSettings getToolSettings(Long groupId, AdminUserDetails principal) {
+        Group group = requireGroup(groupId);
+        assertAccess(principal, group);
+        return groupConfigRepository.findByGroupGroupId(groupId)
+                .map(GroupToolSettings::fromConfig)
+                .orElse(GroupToolSettings.defaults());
+    }
+
+    @Transactional
+    public GroupToolSettings updateToolSettings(Long groupId, GroupToolSettings settings,
+                                                AdminUserDetails principal) {
+        Group group = requireGroup(groupId);
+        assertAccess(principal, group);
+
+        GroupConfig config = groupConfigRepository.findByGroupGroupId(groupId)
+                .orElseGet(() -> GroupConfig.builder().group(group).build());
+
+        config.setModerationEnabled(settings.moderationEnabled());
+        config.setDeleteSpamEnabled(settings.deleteSpamEnabled());
+        config.setDeleteSensitiveEnabled(settings.deleteSensitiveEnabled());
+        config.setRemindersEnabled(settings.remindersEnabled());
+        config.setSummarizeEnabled(settings.summarizeEnabled());
+
+        groupConfigRepository.save(config);
+        log.info("[AdminGroup] Tool settings updated for group={} by={}", groupId, principal.getUsername());
+        return GroupToolSettings.fromConfig(config);
     }
 
     private void assertAccess(AdminUserDetails principal, Group group) {

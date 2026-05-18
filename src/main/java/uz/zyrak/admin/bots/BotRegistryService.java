@@ -19,6 +19,9 @@ import org.telegram.telegrambots.meta.api.objects.chatmember.ChatMember;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import uz.zyrak.admin.bots.OnboardingVerifierService.BotIdentity;
 import uz.zyrak.admin.bots.OnboardingVerifierService.OnboardingResult;
+import uz.zyrak.bot.tools.GroupToolSettings;
+import uz.zyrak.group.GroupConfig;
+import uz.zyrak.group.repository.GroupConfigRepository;
 
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
@@ -35,6 +38,7 @@ public class BotRegistryService {
     private final TokenEncryptionService encryption;
     private final OnboardingVerifierService verifier;
     private final TelegramClient mainTelegramClient;
+    private final GroupConfigRepository groupConfigRepository;
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -44,11 +48,13 @@ public class BotRegistryService {
     public BotRegistryService(RegisteredBotRepository botRepo,
                               TokenEncryptionService encryption,
                               OnboardingVerifierService verifier,
-                              TelegramClient mainTelegramClient) {
+                              TelegramClient mainTelegramClient,
+                              GroupConfigRepository groupConfigRepository) {
         this.botRepo = botRepo;
         this.encryption = encryption;
         this.verifier = verifier;
         this.mainTelegramClient = mainTelegramClient;
+        this.groupConfigRepository = groupConfigRepository;
     }
 
     @PostConstruct
@@ -516,6 +522,7 @@ public class BotRegistryService {
     }
 
     private BotContext toBotContext(RegisteredBot bot, Long groupId) {
+        GroupToolSettings toolSettings = loadToolSettings(groupId);
         return new BotContext(
                 bot.getId(),
                 bot.getBotUsername(),
@@ -526,8 +533,21 @@ public class BotRegistryService {
                 bot.getPersonality(),
                 bot.isChitChatMode(),
                 bot.getResponseRate(),
-                getClient(bot.getId())
+                getClient(bot.getId()),
+                toolSettings
         );
+    }
+
+    private GroupToolSettings loadToolSettings(Long groupId) {
+        if (groupId == null) return GroupToolSettings.defaults();
+        try {
+            return groupConfigRepository.findByGroupGroupId(groupId)
+                    .map(GroupToolSettings::fromConfig)
+                    .orElse(GroupToolSettings.defaults());
+        } catch (Exception e) {
+            log.warn("[BotRegistry] Failed to load tool settings for group={}: {}", groupId, e.getMessage());
+            return GroupToolSettings.defaults();
+        }
     }
 
     private void registerWebhook(TelegramClient client, String secret, String username) {

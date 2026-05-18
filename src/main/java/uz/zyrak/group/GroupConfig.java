@@ -47,6 +47,26 @@ public class GroupConfig {
     private String customPrompt;
 
     @Builder.Default
+    @Column(name = "moderation_enabled", nullable = false)
+    private Boolean moderationEnabled = false;
+
+    @Builder.Default
+    @Column(name = "delete_spam_enabled", nullable = false)
+    private Boolean deleteSpamEnabled = false;
+
+    @Builder.Default
+    @Column(name = "delete_sensitive_enabled", nullable = false)
+    private Boolean deleteSensitiveEnabled = false;
+
+    @Builder.Default
+    @Column(name = "reminders_enabled", nullable = false)
+    private Boolean remindersEnabled = true;
+
+    @Builder.Default
+    @Column(name = "summarize_enabled", nullable = false)
+    private Boolean summarizeEnabled = true;
+
+    @Builder.Default
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt = OffsetDateTime.now();
 

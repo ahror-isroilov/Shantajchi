@@ -25,6 +25,8 @@ import uz.zyrak.group.GroupService;
 import uz.zyrak.group.repository.GroupTelegramAdminRepository;
 import uz.zyrak.admin.subscription.SubscriptionService;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
+import uz.zyrak.bot.tools.GroupToolSettings;
+import uz.zyrak.group.repository.GroupConfigRepository;
 import uz.zyrak.service.YouTubeContextExtractor;
 import uz.zyrak.service.*;
 
@@ -51,6 +53,7 @@ public class TelegramUpdateListener {
     private final MediaPreprocessor mediaPreprocessor;
     private final TelegramClient mainTelegramClient;
     private final BotRegistryService botRegistryService;
+    private final GroupConfigRepository groupConfigRepository;
 
     @Value("${bot.telegram.username}")
     private String mainBotUsername;
@@ -74,6 +77,7 @@ public class TelegramUpdateListener {
                                   MediaPreprocessor mediaPreprocessor,
                                   TelegramClient telegramClient,
                                   BotRegistryService botRegistryService,
+                                  GroupConfigRepository groupConfigRepository,
                                   @Value("${bot.telegram.username}") String mainBotUsername) {
         this.groupService = groupService;
         this.groupAdminSyncService = groupAdminSyncService;
@@ -90,12 +94,13 @@ public class TelegramUpdateListener {
         this.mediaPreprocessor = mediaPreprocessor;
         this.mainTelegramClient = telegramClient;
         this.botRegistryService = botRegistryService;
+        this.groupConfigRepository = groupConfigRepository;
         this.mainBotUsername = mainBotUsername;
     }
 
     public void onUpdate(Update update) {
         BotContext ctx = new BotContext(null, mainBotUsername, mainBotUsername,
-                null, PersonaTemplate.ZYRAK, null, null, false, (short) 100, mainTelegramClient);
+                null, PersonaTemplate.ZYRAK, null, null, false, (short) 100, mainTelegramClient, null);
         onUpdate(update, ctx);
     }
 
@@ -259,6 +264,11 @@ public class TelegramUpdateListener {
             return;
         }
 
+        // Enrich Zyrak context with tool settings for this group
+        if (!ctx.isWhiteLabel() && ctx.toolSettings() == null) {
+            ctx = enrichWithToolSettings(ctx, chatId);
+        }
+
         boolean hasText = msg.hasText();
         boolean hasVoice = msg.hasVoice();
         boolean hasPhoto = msg.hasPhoto();
@@ -326,6 +336,13 @@ public class TelegramUpdateListener {
         }
 
         if (isReplyToBot(msg, ctx)) {
+            botResponseService.handleDirectReply(chatId, msg, ctx);
+            return;
+        }
+
+        // Name detection — respond when the bot's name appears in the message text
+        if (hasText && isNameMention(msg.getText(), chatId, ctx)) {
+            log.info("[Listener] Name mention detected in group={} sender={}", chatId, sender);
             botResponseService.handleDirectReply(chatId, msg, ctx);
             return;
         }
@@ -553,5 +570,57 @@ public class TelegramUpdateListener {
     private String resolveUsername(Message msg) {
         if (msg.getFrom() == null) return null;
         return msg.getFrom().getUserName();
+    }
+
+    /**
+     * Enrich the default Zyrak BotContext with tool settings loaded from GroupConfig.
+     */
+    private BotContext enrichWithToolSettings(BotContext ctx, Long groupId) {
+        GroupToolSettings settings;
+        try {
+            settings = groupConfigRepository.findByGroupGroupId(groupId)
+                    .map(GroupToolSettings::fromConfig)
+                    .orElse(GroupToolSettings.defaults());
+        } catch (Exception e) {
+            settings = GroupToolSettings.defaults();
+        }
+        return new BotContext(
+                ctx.registeredBotId(), ctx.botUsername(), ctx.botName(),
+                ctx.lockedGroupId(), ctx.personaTemplate(), ctx.communicationStyle(),
+                ctx.personalityOverride(), ctx.chitChatMode(), ctx.responseRate(),
+                ctx.client(), settings
+        );
+    }
+
+    /**
+     * Returns true if the message text contains the bot's configured name
+     * (case-insensitive), without requiring an @mention or reply.
+     * For Zyrak: checks the GroupConfig.botName (defaults to "Zyrak").
+     * For white-label: checks ctx.botName().
+     */
+    private boolean isNameMention(String text, Long groupId, BotContext ctx) {
+        if (text == null || text.isBlank()) return false;
+
+        String botName;
+        if (ctx.isWhiteLabel()) {
+            botName = ctx.effectiveName();
+        } else {
+            // Load the configured bot name for this group
+            botName = groupConfigRepository.findByGroupGroupId(groupId)
+                    .map(uz.zyrak.group.GroupConfig::getBotName)
+                    .orElse("Zyrak");
+        }
+
+        if (botName == null || botName.isBlank()) return false;
+
+        // Don't match if it's already an @mention (that path is handled separately)
+        String lowerText = text.toLowerCase();
+        String lowerName = botName.toLowerCase();
+
+        if (lowerText.contains("@" + (ctx.botUsername() != null ? ctx.botUsername().toLowerCase() : ""))) {
+            return false; // Already handled by isDirectMention
+        }
+
+        return lowerText.contains(lowerName);
     }
 }

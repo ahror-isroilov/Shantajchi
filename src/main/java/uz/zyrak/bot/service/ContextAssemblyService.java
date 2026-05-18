@@ -10,6 +10,7 @@ import uz.zyrak.admin.bots.PersonaTemplate;
 import uz.zyrak.admin.bots.RegisteredBot;
 import uz.zyrak.admin.bots.RegisteredBotRepository;
 import uz.zyrak.bot.repository.MemberProfileRepository;
+import uz.zyrak.bot.tools.WarnLogRepository;
 import uz.zyrak.group.repository.GroupConfigRepository;
 import uz.zyrak.service.ChatContextBuffer;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
@@ -33,6 +34,7 @@ public class ContextAssemblyService {
     private final BotKnowledgeService botKnowledgeService;
     private final RegisteredBotRepository botRepo;
     private final MemberProfileRepository memberProfileRepo;
+    private final WarnLogRepository warnLogRepository;
 
     public ContextAssemblyService(
             @Qualifier("systemPrompt") String zyrakPrompt,
@@ -42,7 +44,8 @@ public class ContextAssemblyService {
             BotKnowledgeService botKnowledgeService,
             RegisteredBotRepository botRepo,
             GroupConfigRepository groupConfigRepo,
-            MemberProfileRepository memberProfileRepo
+            MemberProfileRepository memberProfileRepo,
+            WarnLogRepository warnLogRepository
     ) {
         this.zyrakPrompt = zyrakPrompt;
         this.directiveService = directiveService;
@@ -51,6 +54,7 @@ public class ContextAssemblyService {
         this.botKnowledgeService = botKnowledgeService;
         this.botRepo = botRepo;
         this.memberProfileRepo = memberProfileRepo;
+        this.warnLogRepository = warnLogRepository;
     }
 
     @Transactional(readOnly = true)
@@ -119,6 +123,12 @@ public class ContextAssemblyService {
         if (!isWhiteLabel) {
             String directives = directiveService.buildDirectiveBlock(groupId);
             if (!directives.isBlank()) sj.add(directives);
+        }
+
+        // 8b. Warn history for the current sender
+        if (senderId != null && groupId != null) {
+            String warnBlock = buildWarnBlock(groupId, senderId);
+            if (!warnBlock.isBlank()) sj.add(warnBlock);
         }
 
         // 9. Member profiles — only recent participants to keep prompt size bounded
@@ -318,6 +328,19 @@ public class ContextAssemblyService {
                 + "Today: " + now.format(DATE_FMT) + "\n"
                 + "Time: " + now.format(TIME_FMT) + " (Tashkent, GMT+5)\n"
                 + "[END CURRENT DATE & TIME]";
+    }
+
+    private String buildWarnBlock(Long groupId, Long userId) {
+        try {
+            int warnCount = warnLogRepository.countByGroupIdAndUserIdAndExpiresAtAfter(
+                    groupId, userId, java.time.LocalDateTime.now());
+            if (warnCount == 0) return "";
+            return "[USER HISTORY]\n" +
+                    "This user has " + warnCount + " active warning(s) in this group. " +
+                    "Take this into account when deciding whether to warn or restrict.\n[END]";
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private String buildFactualHonestyBlock() {

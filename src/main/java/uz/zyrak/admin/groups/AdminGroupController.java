@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.dto.AdminDtos;
 import uz.zyrak.admin.dto.GroupSummaryDto;
+import uz.zyrak.bot.tools.GroupToolSettings;
 
 import java.util.List;
 
@@ -95,5 +96,20 @@ public class AdminGroupController {
             @PathVariable Long groupId,
             @AuthenticationPrincipal AdminUserDetails principal) {
         return ResponseEntity.ok(groupService.listGroupAdmins(groupId, principal));
+    }
+
+    @GetMapping("/{groupId}/tool-settings")
+    public ResponseEntity<GroupToolSettings> getToolSettings(
+            @PathVariable Long groupId,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(groupService.getToolSettings(groupId, principal));
+    }
+
+    @PutMapping("/{groupId}/tool-settings")
+    public ResponseEntity<GroupToolSettings> updateToolSettings(
+            @PathVariable Long groupId,
+            @RequestBody GroupToolSettings settings,
+            @AuthenticationPrincipal AdminUserDetails principal) {
+        return ResponseEntity.ok(groupService.updateToolSettings(groupId, settings, principal));
     }
 }

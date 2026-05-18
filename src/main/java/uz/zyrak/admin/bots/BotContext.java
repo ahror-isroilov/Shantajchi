@@ -2,6 +2,7 @@ package uz.zyrak.admin.bots;
 
 
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.zyrak.bot.tools.GroupToolSettings;
 
 /**
  * Identifies which white-label bot is handling a given request.
@@ -15,6 +16,7 @@ import org.telegram.telegrambots.meta.generics.TelegramClient;
  * @param lockedGroupId      The Telegram group ID this request came from
  * @param personalityOverride Custom system prompt for this bot (nullable)
  * @param client             The live TelegramClient instance for this bot
+ * @param toolSettings       Which tools are enabled for this group (nullable — defaults apply)
  */
 public record BotContext(
         Long            registeredBotId,
@@ -26,7 +28,8 @@ public record BotContext(
         String          personalityOverride,
         boolean         chitChatMode,
         int           responseRate,
-        TelegramClient  client
+        TelegramClient  client,
+        GroupToolSettings toolSettings
 ) {
     public boolean isWhiteLabel() {
         return registeredBotId != null;
