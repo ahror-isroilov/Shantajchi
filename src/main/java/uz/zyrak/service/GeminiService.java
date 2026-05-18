@@ -2,14 +2,7 @@ package uz.zyrak.service;
 
 import com.google.common.collect.ImmutableList;
 import com.google.genai.Client;
-import com.google.genai.types.Content;
-import com.google.genai.types.FunctionCall;
-import com.google.genai.types.GenerateContentConfig;
-import com.google.genai.types.GenerateContentResponse;
-import com.google.genai.types.GenerateContentResponseUsageMetadata;
-import com.google.genai.types.GoogleSearch;
-import com.google.genai.types.Part;
-import com.google.genai.types.Tool;
+import com.google.genai.types.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -49,6 +42,22 @@ public class GeminiService {
     private final String modelId;
     private final Executor executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /**
+     * ToolConfig shared by all mixed-tool requests.
+     * includeServerSideToolInvocations=true is required by the Gemini API whenever
+     * a built-in tool (GoogleSearch) and function-calling tools are combined in the
+     * same request. Without it the API returns HTTP 400:
+     * "Please enable tool_config.include_server_side_tool_invocations to use
+     * Built-in tools with Function calling."
+     */
+    private static final ToolConfig MIXED_TOOL_CONFIG = ToolConfig.builder()
+            .includeServerSideToolInvocations(true)
+            .functionCallingConfig(
+                    FunctionCallingConfig.builder()
+                            .build()
+            )
+            .build();
+
     public GeminiService(
             GeminiKeyPool keyPool,
             ContextAssemblyService contextAssembly,
@@ -59,14 +68,14 @@ public class GeminiService {
             ToolExecutor toolExecutor,
             @Value("${bot.gemini.model-id:gemini-3-flash-preview}") String modelId
     ) {
-        this.keyPool             = keyPool;
-        this.contextAssembly     = contextAssembly;
-        this.tokenUsageTracker   = tokenUsageTracker;
+        this.keyPool = keyPool;
+        this.contextAssembly = contextAssembly;
+        this.tokenUsageTracker = tokenUsageTracker;
         this.subscriptionService = subscriptionService;
-        this.groupRepository     = groupRepository;
-        this.toolDefinitions     = toolDefinitions;
-        this.toolExecutor        = toolExecutor;
-        this.modelId             = modelId;
+        this.groupRepository = groupRepository;
+        this.toolDefinitions = toolDefinitions;
+        this.toolExecutor = toolExecutor;
+        this.modelId = modelId;
         log.info("[Gemini] Service initialised with model={} keyCount={}", modelId, keyPool.size());
     }
 
@@ -258,16 +267,12 @@ public class GeminiService {
         }
     }
 
-    private String resolveKeyHash(Client client) {
-        return keyPool.keyHashFor(client);
-    }
-
     /**
      * Low-level Gemini call for background services.
      * Now accepts optional groupId/botId so background lite-model calls
      * (ConversationStateService, KnowledgeUpdateService, MoodUpdateService)
      * are counted in per-scope token totals for accurate dashboard display.
-     *
+     * <p>
      * Background calls use BACKGROUND priority — they don't compete with user replies.
      * They are NOT subject to budget cooldown enforcement (null plan passed to recordUsage).
      */
@@ -314,12 +319,18 @@ public class GeminiService {
         }
     }
 
-    /** Backward-compat overload for callers that don't have scope context. */
+    /**
+     * Backward-compat overload for callers that don't have scope context.
+     */
     public GenerateContentResponse callBackground(String model, String prompt,
                                                   GenerateContentConfig config) {
         return callBackground(model, prompt, config, null, null);
     }
 
+    /**
+     * Builds a config with only GoogleSearch — used for all calls that do NOT
+     * involve function calling tools (DM replies, proactive, cutoff notices, etc.).
+     */
     private GenerateContentConfig buildConfig(String systemPrompt) {
         return GenerateContentConfig.builder()
                 .temperature(1.2f)
@@ -333,35 +344,50 @@ public class GeminiService {
 
     /**
      * Builds config with Google Search + Gemini function calling tools when enabled.
+     *
+     * <p>When both a built-in tool (GoogleSearch) and function-calling tools are present
+     * in the same request, the Gemini API requires
+     * {@code tool_config.include_server_side_tool_invocations = true}. Without it the
+     * API returns HTTP 400. We set this via {@link #MIXED_TOOL_CONFIG} only when
+     * function tools are actually added; pure-GoogleSearch requests are left unchanged
+     * to avoid unnecessary config on simpler calls.
      */
     private GenerateContentConfig buildConfigWithTools(String systemPrompt, GroupToolSettings toolSettings) {
         List<Tool> tools = new ArrayList<>();
         // Always include Google Search
         tools.add(Tool.builder().googleSearch(GoogleSearch.builder().build()).build());
 
-        // Add function calling tools if settings exist and have tools enabled
-        if (toolSettings != null && toolSettings.hasAnyToolEnabled()) {
+        boolean hasFunctionTools = toolSettings != null && toolSettings.hasAnyToolEnabled();
+
+        if (hasFunctionTools) {
             List<Tool> functionTools = toolDefinitions.buildToolsForGroup(toolSettings);
             tools.addAll(functionTools);
         }
 
-        return GenerateContentConfig.builder()
+        GenerateContentConfig.Builder builder = GenerateContentConfig.builder()
                 .temperature(1.2f)
                 .systemInstruction(Content.builder()
                         .role("system")
                         .parts(ImmutableList.of(Part.fromText(systemPrompt)))
                         .build())
-                .tools(tools)
-                .build();
+                .tools(tools);
+
+        // includeServerSideToolInvocations is only required (and only valid) when
+        // built-in tools and function-calling tools coexist in the same request.
+        if (hasFunctionTools) {
+            builder.toolConfig(MIXED_TOOL_CONFIG);
+        }
+
+        return builder.build();
     }
 
     /**
      * Calls Gemini and processes any tool calls in the response.
      */
     private String callGeminiWithToolSupport(String model, List<Content> contents,
-                                              GenerateContentConfig config,
-                                              Long groupId, Long botId, BotContext ctx,
-                                              Message triggerMsg, String chatId) {
+                                             GenerateContentConfig config,
+                                             Long groupId, Long botId, BotContext ctx,
+                                             Message triggerMsg, String chatId) {
         Client client = keyPool.acquire();
         try {
             GenerateContentResponse response = client.models.generateContent(model, contents, config);
@@ -429,7 +455,7 @@ public class GeminiService {
                 Summarize the following group conversation concisely in the group's language. \
                 Highlight key topics, decisions, and who said what. Be brief — 3-5 bullet points max. \
                 Use plain text with HTML formatting (<b>bold</b> for emphasis).
-
+                
                 """ + rawMessages;
 
         try {
@@ -453,5 +479,4 @@ public class GeminiService {
         String msg = e.getMessage();
         return msg != null && (msg.contains("429") || msg.toLowerCase().contains("rate"));
     }
-
 }

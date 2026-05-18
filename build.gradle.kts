@@ -47,7 +47,7 @@ dependencies {
 
     implementation("org.telegram:telegrambots-client:9.5.0")
 
-    implementation("com.google.genai:google-genai:1.0.0")
+    implementation("com.google.genai:google-genai:1.53.0")
     implementation("com.google.guava:guava:33.2.1-jre")
 
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
