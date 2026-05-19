@@ -84,7 +84,6 @@ public final class PaymeDtos {
             int state
     ) {}
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TransactionResult(
             @JsonProperty("create_time") long createTime,
             @JsonProperty("perform_time") long performTime,
@@ -94,7 +93,6 @@ public final class PaymeDtos {
             Integer reason
     ) {}
 
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record StatementTransaction(
             String id,
             long time,

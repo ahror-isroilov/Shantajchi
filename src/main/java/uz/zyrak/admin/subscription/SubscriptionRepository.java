@@ -46,4 +46,26 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     long countExpiringPaidSubscriptions(
             @Param("now") java.time.OffsetDateTime now,
             @Param("horizon") java.time.OffsetDateTime horizon);
+
+    /**
+     * Active paid subscriptions whose expires_at falls in [from, to) and whose
+     * reminder slot for the given bucket has not yet been sent. FREE and ENTERPRISE
+     * are excluded — neither is purchased through Payme.
+     */
+    @Query("""
+            SELECT s FROM Subscription s
+            WHERE s.status = 'active'
+              AND s.plan NOT IN (uz.zyrak.admin.subscription.SubscriptionPlan.FREE,
+                                 uz.zyrak.admin.subscription.SubscriptionPlan.ENTERPRISE)
+              AND s.expiresAt IS NOT NULL
+              AND s.expiresAt >= :from
+              AND s.expiresAt <  :to
+              AND ( (:bucket = 3 AND s.reminder3dSentAt IS NULL)
+                 OR (:bucket = 2 AND s.reminder2dSentAt IS NULL)
+                 OR (:bucket = 1 AND s.reminder1dSentAt IS NULL) )
+            """)
+    List<Subscription> findPendingRenewalReminders(
+            @Param("from")   java.time.OffsetDateTime from,
+            @Param("to")     java.time.OffsetDateTime to,
+            @Param("bucket") int bucket);
 }

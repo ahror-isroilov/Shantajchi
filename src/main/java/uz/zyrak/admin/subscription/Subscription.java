@@ -35,6 +35,15 @@ public class Subscription {
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "reminder_3d_sent_at")
+    private OffsetDateTime reminder3dSentAt;
+
+    @Column(name = "reminder_2d_sent_at")
+    private OffsetDateTime reminder2dSentAt;
+
+    @Column(name = "reminder_1d_sent_at")
+    private OffsetDateTime reminder1dSentAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private OffsetDateTime createdAt = OffsetDateTime.now();

@@ -10,8 +10,6 @@ import org.springframework.web.bind.annotation.RestController;
 import uz.zyrak.admin.AdminUserDetails;
 import uz.zyrak.admin.subscription.SubscriptionPlan;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Map;
 
 @RestController
@@ -45,14 +43,7 @@ public class SubscriptionPaymentController {
             return ResponseEntity.badRequest().body(Map.of("error", "Price not configured for plan: " + plan));
         }
 
-        String params = "m=" + props.getKassaId()
-                + ";ac.user_id=" + principal.getTelegramId()
-                + ";ac.plan=" + subscriptionPlan.name()
-                + ";a=" + tiyin;
-
-        String encoded = Base64.getEncoder().encodeToString(params.getBytes(StandardCharsets.UTF_8));
-        String url = props.getCheckoutUrl() + encoded;
-
+        String url = props.buildCheckoutUrl(principal.getTelegramId(), subscriptionPlan.name(), tiyin);
         return ResponseEntity.ok(Map.of("url", url));
     }
 }
