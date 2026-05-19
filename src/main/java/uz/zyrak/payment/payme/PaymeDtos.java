@@ -1,5 +1,6 @@
 package uz.zyrak.payment.payme;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,6 +13,7 @@ public final class PaymeDtos {
 
     private PaymeDtos() {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PaymeRpcRequest(
             @JsonProperty("method") String method,
             @JsonProperty("params") JsonNode params,
@@ -38,16 +40,22 @@ public final class PaymeDtos {
         public record PaymeError(int code, Map<String, String> message, String data) {}
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record CheckPerformParams(long amount, Map<String, String> account) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record CreateParams(String id, long time, long amount, Map<String, String> account) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record PerformParams(String id) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record CancelParams(String id, Integer reason) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record CheckParams(String id) {}
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record StatementParams(long from, long to) {}
 
     public record CheckPerformResult(
