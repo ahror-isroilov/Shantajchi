@@ -16,6 +16,7 @@ import uz.zyrak.service.ChatContextBuffer;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -146,12 +147,8 @@ public class ToolExecutor {
                 ? toLong(args.get("target_user_id"))
                 : null;
 
-        LocalDateTime triggerAt;
-        try {
-            triggerAt = OffsetDateTime.parse(triggerAtIso)
-                    .atZoneSameInstant(ZoneId.of("Asia/Tashkent"))
-                    .toLocalDateTime();
-        } catch (Exception e) {
+        LocalDateTime triggerAt = parseTriggerAt(triggerAtIso);
+        if (triggerAt == null) {
             log.warn("[ToolExecutor] Could not parse trigger_at: {}", triggerAtIso);
             return Optional.of("Vaqtni tushunmadim, qayta aytib bering");
         }
@@ -213,6 +210,24 @@ public class ToolExecutor {
 
     private TelegramClient resolveClient(BotContext ctx) {
         return (ctx != null && ctx.client() != null) ? ctx.client() : mainTelegramClient;
+    }
+
+    private static final ZoneId BOT_ZONE = ZoneId.of("Asia/Tashkent");
+
+    private static LocalDateTime parseTriggerAt(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.trim();
+        try {
+            return OffsetDateTime.parse(trimmed)
+                    .atZoneSameInstant(BOT_ZONE)
+                    .toLocalDateTime();
+        } catch (DateTimeParseException ignored) {
+        }
+        try {
+            return LocalDateTime.parse(trimmed);
+        } catch (DateTimeParseException ignored) {
+        }
+        return null;
     }
 
     // --- Type conversion helpers for Map<String, Object> from Gemini ---

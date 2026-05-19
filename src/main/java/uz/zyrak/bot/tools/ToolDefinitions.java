@@ -138,7 +138,9 @@ public class ToolDefinitions {
                                 "text", Schema.builder().type(STRING)
                                         .description("Reminder text").build(),
                                 "trigger_at_iso", Schema.builder().type(STRING)
-                                        .description("ISO 8601 datetime in Tashkent timezone (UTC+5)").build(),
+                                        .description("ISO 8601 datetime WITH explicit Tashkent offset +05:00. " +
+                                                "Format: YYYY-MM-DDTHH:MM:SS+05:00 (e.g. 2026-05-19T23:30:00+05:00). " +
+                                                "Never omit the offset, never use Z.").build(),
                                 "scope", Schema.builder().type(STRING)
                                         .description("'user' for personal reminder, 'group' for whole group").build(),
                                 "target_user_id", Schema.builder().type(INTEGER)
