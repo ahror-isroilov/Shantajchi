@@ -86,7 +86,7 @@ payme:
   units: 182
   vat-percent: 0
   receipt-type: 0
-  package-code: ""
+  package-code: "1500626"
   prices:
     PRO: 9900000
     BUSINESS: 24900000

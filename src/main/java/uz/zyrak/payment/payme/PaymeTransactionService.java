@@ -2,6 +2,7 @@ package uz.zyrak.payment.payme;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uz.zyrak.admin.AdminUserRepository;
@@ -22,6 +23,10 @@ public class PaymeTransactionService {
     private final PaymeProperties props;
     private final SubscriptionService subscriptionService;
     private final AdminUserRepository adminUserRepo;
+
+    // Payme protocol: transactions older than 12h must not be created/performed
+    private static final long TX_TIMEOUT_MS = 43_200_000L;
+    private static final int  TIMEOUT_REASON = 4;
 
     @Transactional(readOnly = true)
     public CheckPerformResult checkPerformTransaction(CheckPerformParams params) {
@@ -51,39 +56,61 @@ public class PaymeTransactionService {
         long userId = parseLong(params.account(), "user_id");
         String plan = params.account().get("plan");
 
-        return txRepo.findByPaymeId(params.id())
-                .map(existing -> {
-                    if (existing.getState() == 1) {
-                        return new CreateTransactionResult(
-                                existing.getPaymeTime(), String.valueOf(existing.getId()), 1);
-                    }
-                    throw new PaymeException(
-                            PaymeErrorCode.CANNOT_PERFORM,
-                            "Tranzaksiya yaratib bo'lmaydi",
-                            "Невозможно создать транзакцию",
-                            "Cannot create transaction in current state"
-                    );
-                })
-                .orElseGet(() -> {
-                    validateUser(userId);
-                    validatePlan(plan);
-                    validateAmount(plan, params.amount());
+        var existing = txRepo.findByPaymeId(params.id());
+        if (existing.isPresent()) {
+            return existingCreateResult(existing.get());
+        }
 
-                    long createTime = System.currentTimeMillis();
-                    PaymeTransaction tx = PaymeTransaction.builder()
-                            .paymeId(params.id())
-                            .userId(userId)
-                            .plan(plan)
-                            .amountTiyin(params.amount())
-                            .state(1)
-                            .paymeTime(createTime)
-                            .build();
-                    tx = txRepo.save(tx);
+        validateUser(userId);
+        validatePlan(plan);
+        validateAmount(plan, params.amount());
 
-                    log.info("[Payme] CreateTransaction paymeId={} userId={} plan={} amount={}",
-                            params.id(), userId, plan, params.amount());
-                    return new CreateTransactionResult(createTime, String.valueOf(tx.getId()), 1);
-                });
+        // Reject stale params.time (12-hour rule per Payme spec)
+        if (System.currentTimeMillis() - params.time() > TX_TIMEOUT_MS) {
+            throw new PaymeException(
+                    PaymeErrorCode.CANNOT_PERFORM,
+                    "Tranzaksiya muddati o'tib ketgan",
+                    "Срок транзакции истёк",
+                    "Transaction creation timeout exceeded"
+            );
+        }
+
+        long createTime = System.currentTimeMillis();
+        PaymeTransaction tx = PaymeTransaction.builder()
+                .paymeId(params.id())
+                .userId(userId)
+                .plan(plan)
+                .amountTiyin(params.amount())
+                .state(1)
+                .paymeTime(createTime)
+                .paymeSystemTime(params.time())
+                .build();
+
+        try {
+            tx = txRepo.save(tx);
+        } catch (DataIntegrityViolationException race) {
+            // Concurrent retry won the insert; re-read and return its result
+            log.warn("[Payme] CreateTransaction race on paymeId={}, returning existing", params.id());
+            return existingCreateResult(txRepo.findByPaymeId(params.id())
+                    .orElseThrow(() -> race));
+        }
+
+        log.info("[Payme] CreateTransaction paymeId={} userId={} plan={} amount={}",
+                params.id(), userId, plan, params.amount());
+        return new CreateTransactionResult(createTime, String.valueOf(tx.getId()), 1);
+    }
+
+    private CreateTransactionResult existingCreateResult(PaymeTransaction existing) {
+        if (existing.getState() == 1) {
+            return new CreateTransactionResult(
+                    existing.getPaymeTime(), String.valueOf(existing.getId()), 1);
+        }
+        throw new PaymeException(
+                PaymeErrorCode.CANNOT_PERFORM,
+                "Tranzaksiya yaratib bo'lmaydi",
+                "Невозможно создать транзакцию",
+                "Cannot create transaction in current state"
+        );
     }
 
     @Transactional
@@ -99,6 +126,16 @@ public class PaymeTransactionService {
                     "Tranzaksiya bajarib bo'lmaydi",
                     "Невозможно выполнить транзакцию",
                     "Cannot perform transaction in current state"
+            );
+        }
+
+        if (isExpired(tx)) {
+            autoCancelExpired(tx);
+            throw new PaymeException(
+                    PaymeErrorCode.CANNOT_PERFORM,
+                    "Tranzaksiya muddati o'tib ketgan",
+                    "Срок транзакции истёк",
+                    "Transaction perform timeout exceeded"
             );
         }
 
@@ -152,9 +189,13 @@ public class PaymeTransactionService {
         return toTransactionResult(tx);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public TransactionResult checkTransaction(CheckParams params) {
-        return toTransactionResult(requireTransaction(params.id()));
+        PaymeTransaction tx = requireTransaction(params.id());
+        if (tx.getState() == 1 && isExpired(tx)) {
+            autoCancelExpired(tx);
+        }
+        return toTransactionResult(tx);
     }
 
     @Transactional(readOnly = true)
@@ -163,7 +204,7 @@ public class PaymeTransactionService {
                 .stream()
                 .map(tx -> new StatementTransaction(
                         tx.getPaymeId(),
-                        tx.getPaymeTime(),
+                        tx.getPaymeSystemTime(),
                         tx.getAmountTiyin(),
                         Map.of("user_id", String.valueOf(tx.getUserId()), "plan", tx.getPlan()),
                         tx.getPaymeTime(),
@@ -174,6 +215,20 @@ public class PaymeTransactionService {
                         tx.getReason()
                 ))
                 .toList();
+    }
+
+    private boolean isExpired(PaymeTransaction tx) {
+        long ref = tx.getPaymeSystemTime() != null ? tx.getPaymeSystemTime() : tx.getPaymeTime();
+        return System.currentTimeMillis() - ref > TX_TIMEOUT_MS;
+    }
+
+    private void autoCancelExpired(PaymeTransaction tx) {
+        tx.setState(-1);
+        tx.setCancelTime(System.currentTimeMillis());
+        tx.setReason(TIMEOUT_REASON);
+        txRepo.save(tx);
+        log.info("[Payme] Auto-cancelled stale tx paymeId={} reason={} (12h timeout)",
+                tx.getPaymeId(), TIMEOUT_REASON);
     }
 
     private PaymeTransaction requireTransaction(String paymeId) {

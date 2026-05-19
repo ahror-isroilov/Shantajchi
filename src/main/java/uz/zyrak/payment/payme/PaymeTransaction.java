@@ -39,6 +39,9 @@ public class PaymeTransaction {
     @Column(name = "payme_time", nullable = false)
     private Long paymeTime;
 
+    @Column(name = "payme_system_time", nullable = false)
+    private Long paymeSystemTime;
+
     @Column(name = "perform_time")
     private Long performTime;
 

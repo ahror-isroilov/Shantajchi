@@ -19,10 +19,10 @@ public final class PaymeDtos {
     ) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record PaymeRpcResponse(Object result, PaymeError error, Integer id) {
+    public record PaymeRpcResponse(String jsonrpc, Object result, PaymeError error, Integer id) {
 
         public static PaymeRpcResponse result(Object result, Integer id) {
-            return new PaymeRpcResponse(result, null, id);
+            return new PaymeRpcResponse("2.0", result, null, id);
         }
 
         public static PaymeRpcResponse error(int code, String uz, String ru, String en,
@@ -31,7 +31,7 @@ public final class PaymeDtos {
             message.put("uz", uz);
             message.put("ru", ru);
             message.put("en", en);
-            return new PaymeRpcResponse(null, new PaymeError(code, message, data), id);
+            return new PaymeRpcResponse("2.0", null, new PaymeError(code, message, data), id);
         }
 
         @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -76,6 +76,7 @@ public final class PaymeDtos {
             int state
     ) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TransactionResult(
             @JsonProperty("create_time") long createTime,
             @JsonProperty("perform_time") long performTime,
@@ -85,6 +86,7 @@ public final class PaymeDtos {
             Integer reason
     ) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record StatementTransaction(
             String id,
             long time,
