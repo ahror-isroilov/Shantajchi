@@ -8,6 +8,8 @@ group = "uz"
 version = "0.0.1-SNAPSHOT"
 description = "Zyrak"
 
+extra["jackson-bom.version"] = "2.18.3"
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
