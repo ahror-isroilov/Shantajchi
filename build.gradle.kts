@@ -8,8 +8,6 @@ group = "uz"
 version = "0.0.1-SNAPSHOT"
 description = "Zyrak"
 
-extra["jackson-bom.version"] = "2.18.3"
-
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -54,6 +52,7 @@ dependencies {
 
     implementation("com.fasterxml.jackson.datatype:jackson-datatype-jsr310")
     implementation("com.fasterxml.jackson.core:jackson-databind")
+    runtimeOnly("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
     implementation("org.apache.poi:poi-ooxml:5.3.0")
 
