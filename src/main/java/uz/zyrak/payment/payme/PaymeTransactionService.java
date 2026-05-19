@@ -26,7 +26,7 @@ public class PaymeTransactionService {
     @Transactional(readOnly = true)
     public CheckPerformResult checkPerformTransaction(CheckPerformParams params) {
         long userId = parseLong(params.account(), "user_id");
-        String plan  = params.account().get("plan");
+        String plan = params.account().get("plan");
 
         validateUser(userId);
         validatePlan(plan);
@@ -49,7 +49,7 @@ public class PaymeTransactionService {
     @Transactional
     public CreateTransactionResult createTransaction(CreateParams params) {
         long userId = parseLong(params.account(), "user_id");
-        String plan  = params.account().get("plan");
+        String plan = params.account().get("plan");
 
         return txRepo.findByPaymeId(params.id())
                 .map(existing -> {

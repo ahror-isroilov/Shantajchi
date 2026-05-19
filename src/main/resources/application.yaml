@@ -77,9 +77,9 @@ bot:
     silence-check-ms: 300000
 
 payme:
-  kassa-id: 69fe3e02ec6c813654bea8a7
-  key: "Cm1hkUp7Rz92@giZr44ADkCvXUoTNcNPBdJF"
-  test-key: "@oVjryIVso?W9b8oZcAvliFmynSE38VBvmKE"
+  kassa-id: 6a0bfdf72aaf5e3db0dc6d19
+  key: "039cgn&@4#UYbEBE#OB7bjIqxf%IAgOMe1qo"
+  test-key: "ia0JxmE6@m5h&uRCMoW4fqb&6OJTUz5?T4Uc"
   test-mode: true
   checkout-url: "https://test.paycom.uz/"
   mxik-code: "10305001001000000"
