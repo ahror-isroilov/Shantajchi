@@ -22,7 +22,9 @@ import uz.zyrak.group.repository.GroupRepository;
 import uz.zyrak.service.DecisionEngine.TriggerReason;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -57,6 +59,12 @@ public class GeminiService {
                             .build()
             )
             .build();
+
+    // The SDK's Automatic Function Calling cannot coexist with built-in tools (GoogleSearch),
+    // so it auto-disables and logs a warning. We handle function calls manually, so disable AFC
+    // explicitly to silence the warning.
+    private static final AutomaticFunctionCallingConfig AFC_DISABLED =
+            AutomaticFunctionCallingConfig.builder().disable(true).build();
 
     public GeminiService(
             GeminiKeyPool keyPool,
@@ -376,6 +384,7 @@ public class GeminiService {
         // built-in tools and function-calling tools coexist in the same request.
         if (hasFunctionTools) {
             builder.toolConfig(MIXED_TOOL_CONFIG);
+            builder.automaticFunctionCalling(AFC_DISABLED);
         }
 
         return builder.build();
@@ -393,18 +402,10 @@ public class GeminiService {
             GenerateContentResponse response = client.models.generateContent(model, contents, config);
             keyPool.recordSuccess();
 
-            // Record token usage
-            response.usageMetadata().ifPresent(meta -> {
-                int prompt = meta.promptTokenCount().orElse(0);
-                int output = meta.candidatesTokenCount().orElse(0);
-                if (prompt > 0 || output > 0) {
-                    SubscriptionPlan plan = resolvePlan(groupId, ctx);
-                    String keyHash = keyPool.keyHashFor(client);
-                    tokenUsageTracker.recordUsage(keyHash, model, groupId, botId, plan, prompt, output);
-                }
-            });
+            recordTokenUsage(response, client, model, groupId, botId, ctx);
 
-            return processResponseWithTools(response, triggerMsg, ctx, chatId, groupId, botId);
+            return processResponseWithTools(response, contents, config, model,
+                    triggerMsg, ctx, chatId, groupId, botId);
         } catch (Exception e) {
             if (isRateLimitError(e)) {
                 keyPool.reportRateLimit(client);
@@ -419,31 +420,123 @@ public class GeminiService {
         }
     }
 
+    private void recordTokenUsage(GenerateContentResponse response, Client client, String model,
+                                  Long groupId, Long botId, BotContext ctx) {
+        response.usageMetadata().ifPresent(meta -> {
+            int prompt = meta.promptTokenCount().orElse(0);
+            int output = meta.candidatesTokenCount().orElse(0);
+            if (prompt > 0 || output > 0) {
+                SubscriptionPlan plan = resolvePlan(groupId, ctx);
+                String keyHash = keyPool.keyHashFor(client);
+                tokenUsageTracker.recordUsage(keyHash, model, groupId, botId, plan, prompt, output);
+            }
+        });
+    }
+
     private String processResponseWithTools(GenerateContentResponse response,
+                                            List<Content> originalContents,
+                                            GenerateContentConfig originalConfig,
+                                            String model,
                                             Message triggerMsg, BotContext ctx,
                                             String chatId, Long groupId, Long botId) {
         if (response == null) return "";
 
-        // Extract function calls using the SDK convenience method
         ImmutableList<FunctionCall> toolCalls = response.functionCalls();
         String textResponse = response.text();
 
-        if (toolCalls != null && !toolCalls.isEmpty()) {
-            for (FunctionCall call : toolCalls) {
-                log.info("[Gemini] Tool call: {} args={}", call.name().orElse("?"), call.args().orElse(null));
-                Optional<String> toolOutput = toolExecutor.execute(call, triggerMsg, ctx, chatId);
-
-                // Special case: summarize returns raw messages to summarize
-                if (toolOutput.isPresent() && toolOutput.get().startsWith("__SUMMARIZE__:")) {
-                    String rawMessages = toolOutput.get().substring("__SUMMARIZE__:".length());
-                    textResponse = callGeminiForSummary(rawMessages, ctx, groupId, botId);
-                } else if (toolOutput.isPresent() && (textResponse == null || textResponse.isBlank())) {
-                    textResponse = toolOutput.get();
-                }
-            }
+        if (toolCalls == null || toolCalls.isEmpty()) {
+            return textResponse != null ? textResponse.trim() : "";
         }
 
-        return textResponse != null ? textResponse.trim() : "";
+        List<Part> functionResponseParts = new ArrayList<>();
+        String fallbackText = null;
+
+        for (FunctionCall call : toolCalls) {
+            String toolName = call.name().orElse("?");
+            log.info("[Gemini] Tool call: {} args={}", toolName, call.args().orElse(null));
+            Optional<String> toolOutput = toolExecutor.execute(call, triggerMsg, ctx, chatId);
+
+            // summarize_chat short-circuits with a dedicated follow-up call
+            if (toolOutput.isPresent() && toolOutput.get().startsWith("__SUMMARIZE__:")) {
+                String rawMessages = toolOutput.get().substring("__SUMMARIZE__:".length());
+                return callGeminiForSummary(rawMessages, ctx, groupId, botId);
+            }
+
+            if (toolOutput.isPresent()) {
+                fallbackText = toolOutput.get();
+            }
+
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("status", "ok");
+            if (toolOutput.isPresent()) {
+                resp.put("message", toolOutput.get());
+            }
+            functionResponseParts.add(Part.builder()
+                    .functionResponse(FunctionResponse.builder()
+                            .name(toolName)
+                            .response(resp)
+                            .build())
+                    .build());
+        }
+
+        // Model already provided text alongside the function call — use it as-is
+        if (textResponse != null && !textResponse.isBlank()) {
+            return textResponse.trim();
+        }
+
+        // Otherwise do a follow-up call so the model produces a natural confirmation in its voice
+        String followUpText = followUpAfterTools(response, originalContents, originalConfig,
+                model, functionResponseParts, groupId, botId, ctx);
+        if (followUpText != null && !followUpText.isBlank()) {
+            return followUpText.trim();
+        }
+
+        return fallbackText != null ? fallbackText : "";
+    }
+
+    /**
+     * Sends the model's function call(s) and the executor's responses back to Gemini
+     * so it can produce a natural follow-up message. Returns null if the call fails or
+     * yields no text.
+     */
+    private String followUpAfterTools(GenerateContentResponse priorResponse,
+                                      List<Content> originalContents,
+                                      GenerateContentConfig config,
+                                      String model,
+                                      List<Part> functionResponseParts,
+                                      Long groupId, Long botId, BotContext ctx) {
+        Optional<Content> modelTurn = priorResponse.candidates()
+                .filter(list -> !list.isEmpty())
+                .flatMap(list -> list.get(0).content());
+        if (modelTurn.isEmpty()) {
+            return null;
+        }
+
+        List<Content> followUpContents = new ArrayList<>(originalContents);
+        followUpContents.add(modelTurn.get());
+        followUpContents.add(Content.builder()
+                .role("user")
+                .parts(functionResponseParts)
+                .build());
+
+        Client client = keyPool.acquire();
+        try {
+            GenerateContentResponse followUp = client.models.generateContent(model, followUpContents, config);
+            keyPool.recordSuccess();
+            recordTokenUsage(followUp, client, model, groupId, botId, ctx);
+            return followUp.text();
+        } catch (Exception e) {
+            if (isRateLimitError(e)) {
+                keyPool.reportRateLimit(client);
+                log.warn("[Gemini] Follow-up call rate limited: {}", e.getMessage());
+            } else {
+                keyPool.recordFailure();
+                log.warn("[Gemini] Follow-up call failed: {}", e.getMessage());
+            }
+            return null;
+        } finally {
+            keyPool.release(client);
+        }
     }
 
     /**
