@@ -88,9 +88,9 @@ payme:
   receipt-type: 0
   package-code: "1500626"
   prices:
-    PRO: 9900000
-    BUSINESS: 24900000
-    ENTERPRISE: 49900000
+    PRO: 5900000
+    BUSINESS: 14900000
+    ENTERPRISE: 25900000
 
 logging:
   level:
