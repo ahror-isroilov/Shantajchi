@@ -6,11 +6,13 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import uz.zyrak.bot.tools.RecurrenceCalculator;
 import uz.zyrak.bot.tools.ScheduledReminder;
 import uz.zyrak.bot.tools.ScheduledReminderRepository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Fires due reminders every 30 seconds.
@@ -46,18 +48,23 @@ public class ReminderFireService {
 
         sendMessage(reminder.getChatId(), text);
 
-        if (reminder.isRecurring()) {
-            log.info("[ReminderFire] Recurring reminder id={} rule={} — rescheduling",
-                    reminder.getId(), reminder.getRecurrenceRule());
+        Optional<LocalDateTime> next = reminder.isRecurring()
+                ? RecurrenceCalculator.nextTrigger(
+                        reminder.getTriggerAt(), LocalDateTime.now(), reminder.getRecurrenceRule())
+                : Optional.empty();
+
+        if (next.isPresent()) {
+            reminder.setTriggerAt(next.get());
             reminder.setFired(false);
-            reminder.setTriggerAt(reminder.getTriggerAt().plusDays(7)); // naive weekly
+            log.info("[ReminderFire] Fired recurring reminder id={} rule={} — next at {}",
+                    reminder.getId(), reminder.getRecurrenceRule(), next.get());
         } else {
+            // One-time, or recurring with an unknown rule: fire once and revoke.
             reminder.setFired(true);
+            log.info("[ReminderFire] Fired reminder id={} to chatId={} — marked done",
+                    reminder.getId(), reminder.getChatId());
         }
         reminderRepo.save(reminder);
-
-        log.info("[ReminderFire] Fired reminder id={} to chatId={}",
-                reminder.getId(), reminder.getChatId());
     }
 
     private String buildUserMention(Long userId) {

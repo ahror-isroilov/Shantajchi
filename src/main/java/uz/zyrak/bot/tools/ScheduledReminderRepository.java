@@ -11,4 +11,7 @@ public interface ScheduledReminderRepository extends JpaRepository<ScheduledRemi
 
     List<ScheduledReminder> findByFiredFalseAndCancelledFalseAndTriggerAtBefore(
             LocalDateTime now);
+
+    List<ScheduledReminder> findByChatIdAndFiredFalseAndCancelledFalseOrderByTriggerAtAsc(
+            String chatId);
 }

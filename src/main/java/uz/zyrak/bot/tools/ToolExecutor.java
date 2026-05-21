@@ -16,6 +16,7 @@ import uz.zyrak.service.ChatContextBuffer;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,7 @@ public class ToolExecutor {
             case "warn_user"         -> warnUser(args, ctx, chatId);
             case "delete_message"    -> deleteMessage(args, ctx, chatId);
             case "schedule_reminder" -> scheduleReminder(args, triggerMsg, ctx, chatId);
+            case "list_reminders"    -> listReminders(chatId);
             case "cancel_reminder"   -> cancelReminder(args, chatId);
             case "summarize_chat"    -> summarizeChat(args, ctx, chatId);
             case "edit_own_message"  -> editOwnMessage(args, ctx, chatId);
@@ -169,13 +171,54 @@ public class ToolExecutor {
         return Optional.empty(); // Gemini provides the confirmation text
     }
 
+    private Optional<String> listReminders(String chatId) {
+        List<ScheduledReminder> active = reminderRepository
+                .findByChatIdAndFiredFalseAndCancelledFalseOrderByTriggerAtAsc(chatId);
+
+        if (active.isEmpty()) {
+            return Optional.of("No active reminders or tasks in this group.");
+        }
+
+        StringBuilder sb = new StringBuilder("Active reminders/tasks (by position):\n");
+        int pos = 1;
+        for (ScheduledReminder r : active) {
+            sb.append(pos++).append(". ")
+                    .append('"').append(r.getText()).append('"')
+                    .append(" — ").append(formatTrigger(r.getTriggerAt()))
+                    .append(" (").append(RecurrenceCalculator.describe(r.isRecurring(), r.getRecurrenceRule())).append(")")
+                    .append(" [id=").append(r.getId()).append("]\n");
+        }
+        return Optional.of(sb.toString().trim());
+    }
+
     private Optional<String> cancelReminder(Map<String, Object> args, String chatId) {
-        long reminderId = toLong(args.get("reminder_id"));
-        reminderRepository.findById(reminderId).ifPresent(r -> {
-            r.setCancelled(true);
-            reminderRepository.save(r);
-        });
-        return Optional.empty();
+        ScheduledReminder target = resolveReminderToCancel(args, chatId);
+        if (target == null) {
+            return Optional.of("Could not find that reminder. Ask the user to clarify which one, "
+                    + "or list the active reminders first.");
+        }
+        target.setCancelled(true);
+        reminderRepository.save(target);
+        log.info("[ToolExecutor] Cancelled reminder id={} in chat={}", target.getId(), chatId);
+        return Optional.of("Cancelled reminder: \"" + target.getText() + "\".");
+    }
+
+    private ScheduledReminder resolveReminderToCancel(Map<String, Object> args, String chatId) {
+        if (args.containsKey("reminder_id") && args.get("reminder_id") != null) {
+            long reminderId = toLong(args.get("reminder_id"));
+            return reminderRepository.findById(reminderId)
+                    .filter(r -> chatId.equals(r.getChatId()) && !r.isFired() && !r.isCancelled())
+                    .orElse(null);
+        }
+        if (args.containsKey("position") && args.get("position") != null) {
+            int position = toInt(args.get("position"));
+            List<ScheduledReminder> active = reminderRepository
+                    .findByChatIdAndFiredFalseAndCancelledFalseOrderByTriggerAtAsc(chatId);
+            if (position >= 1 && position <= active.size()) {
+                return active.get(position - 1);
+            }
+        }
+        return null;
     }
 
     private Optional<String> summarizeChat(Map<String, Object> args, BotContext ctx, String chatId) {
@@ -213,6 +256,13 @@ public class ToolExecutor {
     }
 
     private static final ZoneId BOT_ZONE = ZoneId.of("Asia/Tashkent");
+
+    private static final DateTimeFormatter TRIGGER_FORMAT =
+            DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
+
+    private static String formatTrigger(LocalDateTime triggerAt) {
+        return triggerAt != null ? triggerAt.format(TRIGGER_FORMAT) : "?";
+    }
 
     private static LocalDateTime parseTriggerAt(String value) {
         if (value == null || value.isBlank()) return null;

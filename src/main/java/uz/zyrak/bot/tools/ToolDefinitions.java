@@ -34,6 +34,7 @@ public class ToolDefinitions {
 
         if (settings.remindersEnabled()) {
             functions.add(buildScheduleReminder());
+            functions.add(buildListReminders());
             functions.add(buildCancelReminder());
         }
 
@@ -129,27 +130,54 @@ public class ToolDefinitions {
     private FunctionDeclaration buildScheduleReminder() {
         return FunctionDeclaration.builder()
                 .name("schedule_reminder")
-                .description("Schedule a reminder for a user or the whole group. " +
+                .description("Schedule a reminder/task for a user or the whole group. " +
                         "If the time is ambiguous, ask for clarification before scheduling. " +
-                        "Confirm with the user after scheduling.")
+                        "Confirm with the user after scheduling. " +
+                        "By default a reminder is ONE-TIME: it fires once and is then done. " +
+                        "Only set recurring=true when the user explicitly asks for repetition " +
+                        "('every day', 'har kuni', 'har juma', 'every weekend', 'every other day', etc.).")
                 .parameters(Schema.builder()
                         .type(OBJECT)
                         .properties(Map.of(
                                 "text", Schema.builder().type(STRING)
                                         .description("Reminder text").build(),
                                 "trigger_at_iso", Schema.builder().type(STRING)
-                                        .description("ISO 8601 datetime WITH explicit Tashkent offset +05:00. " +
+                                        .description("ISO 8601 datetime of the FIRST fire, WITH explicit Tashkent offset +05:00. " +
                                                 "Format: YYYY-MM-DDTHH:MM:SS+05:00 (e.g. 2026-05-19T23:30:00+05:00). " +
                                                 "Never omit the offset, never use Z.").build(),
                                 "scope", Schema.builder().type(STRING)
                                         .description("'user' for personal reminder, 'group' for whole group").build(),
                                 "target_user_id", Schema.builder().type(INTEGER)
                                         .description("Required when scope=user. The user who requested it.").build(),
-                                "recurring", Schema.builder().type(BOOLEAN_TYPE).build(),
+                                "recurring", Schema.builder().type(BOOLEAN_TYPE)
+                                        .description("true ONLY if the user explicitly wants the reminder to repeat. " +
+                                                "Omit or set false for a one-time reminder (the default).").build(),
                                 "recurrence_rule", Schema.builder().type(STRING)
-                                        .description("Natural description of recurrence if recurring=true, e.g. 'every friday 18:00'").build()
+                                        .description("Required when recurring=true. MUST be exactly one of these canonical tokens: " +
+                                                "'daily', 'every_other_day', 'weekly', 'weekdays' (Mon-Fri), " +
+                                                "'weekends' (Sat-Sun), 'monthly'. " +
+                                                "Map the user's phrasing to the closest token " +
+                                                "(e.g. 'har kuni'->'daily', 'har juma'/'every friday'->'weekly', " +
+                                                "'kun ora'->'every_other_day', 'dam olish kunlari'->'weekends'). " +
+                                                "Leave empty for one-time reminders.").build()
                         ))
                         .required(List.of("text", "trigger_at_iso", "scope"))
+                        .build())
+                .build();
+    }
+
+    private FunctionDeclaration buildListReminders() {
+        return FunctionDeclaration.builder()
+                .name("list_reminders")
+                .description("List the active (not-yet-fired, not-cancelled) reminders/tasks for this group. " +
+                        "Call this whenever the user asks what reminders or tasks exist " +
+                        "('qanaqa tasklar bor', 'qanday eslatmalar bor', 'what reminders are set', " +
+                        "'show my tasks'). Also call this before cancelling when the user refers to a " +
+                        "reminder by position ('the first one', 'birinchisi') and you do not yet know the list. " +
+                        "Each item is returned with its position number, so you can cancel by position afterwards.")
+                .parameters(Schema.builder()
+                        .type(OBJECT)
+                        .properties(Map.of())
                         .build())
                 .build();
     }
@@ -157,13 +185,18 @@ public class ToolDefinitions {
     private FunctionDeclaration buildCancelReminder() {
         return FunctionDeclaration.builder()
                 .name("cancel_reminder")
-                .description("Cancel a previously scheduled reminder.")
+                .description("Cancel/delete a previously scheduled reminder or task. " +
+                        "Provide EITHER reminder_id (when known) OR position (1-based index in the active " +
+                        "list, e.g. 'birinchida turgan taskni o'chir' -> position=1). " +
+                        "If neither is known, call list_reminders first.")
                 .parameters(Schema.builder()
                         .type(OBJECT)
                         .properties(Map.of(
-                                "reminder_id", Schema.builder().type(INTEGER).build()
+                                "reminder_id", Schema.builder().type(INTEGER)
+                                        .description("Exact reminder id, if known.").build(),
+                                "position", Schema.builder().type(INTEGER)
+                                        .description("1-based position in the active reminder list (1 = first).").build()
                         ))
-                        .required(List.of("reminder_id"))
                         .build())
                 .build();
     }
