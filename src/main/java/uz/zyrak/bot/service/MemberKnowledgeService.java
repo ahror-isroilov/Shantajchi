@@ -35,6 +35,12 @@ public class MemberKnowledgeService {
         log.debug("[Knowledge] Upserted profile: group={} user={} name={}", groupId, userId, name);
     }
 
+    @Transactional
+    public void removeMember(Long groupId, Long userId) {
+        memberProfileRepository.deleteByGroupAndUser(groupId, userId);
+        log.debug("[Knowledge] Removed profile: group={} user={}", groupId, userId);
+    }
+
     @Transactional(readOnly = true)
     public Long resolveUserIdByUsername(Long groupId, String username) {
         if (username == null || username.isBlank()) return null;

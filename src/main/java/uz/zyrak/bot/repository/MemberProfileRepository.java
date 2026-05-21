@@ -54,4 +54,8 @@ public interface MemberProfileRepository extends JpaRepository<MemberProfile, Lo
             @Param("traits")      String traits,
             @Param("lastUpdated") OffsetDateTime lastUpdated
     );
+
+    @Modifying
+    @Query("DELETE FROM MemberProfile mp WHERE mp.id.groupId = :groupId AND mp.id.userId = :userId")
+    void deleteByGroupAndUser(@Param("groupId") Long groupId, @Param("userId") Long userId);
 }

@@ -257,6 +257,7 @@ public class TelegramUpdateListener {
         String sender = resolveSenderName(msg);
         String username = resolveUsername(msg);
         Long userId = msg.getFrom() != null ? msg.getFrom().getId() : null;
+        boolean fromBot = msg.getFrom() != null && Boolean.TRUE.equals(msg.getFrom().getIsBot());
         String replyToName = resolveReplyToName(msg);
 
         if (!ctx.isWhiteLabel() && !groupService.isActiveGroup(chatId)) {
@@ -279,7 +280,7 @@ public class TelegramUpdateListener {
             if (youtubeUrl != null) {
                 log.info("[Listener] YouTube intent detected for group={} url={}", chatId, youtubeUrl);
                 botResponseService.handleVideoReply(chatId, msg, sender, youtubeUrl, ctx);
-                touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
+                touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx, fromBot);
                 return;
             }
         }
@@ -307,12 +308,12 @@ public class TelegramUpdateListener {
                 if (wasDirective) {
                     log.info("[Listener] Directive handled by {} (isOwner={} isAdmin={}) — skipping normal flow",
                             userId, isOwner, isGroupAdmin);
-                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx, fromBot);
                     return;
                 }
 
                 if (hasVoice && textToClassify != null) {
-                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
+                    touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx, fromBot);
                     decisionEngine.onMessage(chatId, chatIdStr, msg, ctx);
                     return;
                 }
@@ -321,7 +322,7 @@ public class TelegramUpdateListener {
 
         handleHasVoice(msg, ctx, chatId, chatIdStr, sender, replyToName, hasVoice, hasPhoto);
 
-        touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx);
+        touchZyrakActivity(chatId, chatIdStr, userId, sender, username, ctx, fromBot);
 
         if (hasVoice || hasPhoto) {
             if (msg.getCaption() == null || msg.getCaption().isBlank()) {
@@ -376,7 +377,7 @@ public class TelegramUpdateListener {
     }
 
     private void touchZyrakActivity(Long chatId, String chatIdStr, Long userId,
-                                    String sender, String username, BotContext ctx) {
+                                    String sender, String username, BotContext ctx, boolean fromBot) {
         redis.opsForValue().set(
                 contextBuffer.lastMessageKey(chatIdStr),
                 String.valueOf(Instant.now().getEpochSecond())
@@ -385,7 +386,8 @@ public class TelegramUpdateListener {
         if (ctx != null && ctx.isWhiteLabel()) return;
 
         groupService.touchLastActive(chatId);
-        if (userId != null) {
+        // Never record bot accounts (including Zyrak's own copies, other bots) as group members.
+        if (userId != null && !fromBot) {
             memberKnowledgeService.upsertMember(chatId, userId, sender, username, null);
         }
     }
@@ -553,11 +555,25 @@ public class TelegramUpdateListener {
 
         log.info("[Listener] chat_member: group={} user={} newStatus={}", groupId, telegramUserId, newStatus);
 
+        // Keep member_profiles in step with real membership: drop leavers, add joiners.
+        if ("left".equals(newStatus) || "kicked".equals(newStatus)) {
+            memberKnowledgeService.removeMember(groupId, telegramUserId);
+        } else {
+            memberKnowledgeService.upsertMember(
+                    groupId, telegramUserId, resolveUserName(user), user.getUserName(), null);
+        }
+
         if ("administrator".equals(newStatus) || "creator".equals(newStatus)) {
             groupAdminSyncService.onAdminPromoted(groupId, telegramUserId, newStatus);
         } else {
             groupAdminSyncService.onAdminDemoted(groupId, telegramUserId);
         }
+    }
+
+    private String resolveUserName(org.telegram.telegrambots.meta.api.objects.User user) {
+        String first = user.getFirstName();
+        String last = user.getLastName();
+        return (last != null && !last.isBlank()) ? first + " " + last : first;
     }
 
     private String resolveSenderName(Message msg) {
