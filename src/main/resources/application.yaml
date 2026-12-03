@@ -77,11 +77,12 @@ bot:
     silence-check-ms: 300000
 
 payme:
-  kassa-id: 6a0bfdf72aaf5e3db0dc6d19
-  key: "039cgn&@4#UYbEBE#OB7bjIqxf%IAgOMe1qo"
-  test-key: "ia0JxmE6@m5h&uRCMoW4fqb&6OJTUz5?T4Uc"
-  test-mode: true
-  checkout-url: "https://test.paycom.uz/"
+  kassa-id: ${PAYME_KASSA_ID:}
+  key: ${PAYME_KEY:}
+  test-key: ${PAYME_TEST_KEY:}
+  test-mode: ${PAYME_TEST_MODE:true}
+  # Empty = derived from test-mode (see PaymeProperties)
+  checkout-url: ${PAYME_CHECKOUT_URL:}
   mxik-code: "10305001001000000"
   units: 182
   vat-percent: 0
