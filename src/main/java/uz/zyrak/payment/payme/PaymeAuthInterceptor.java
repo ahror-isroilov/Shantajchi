@@ -26,7 +26,7 @@ public class PaymeAuthInterceptor implements HandlerInterceptor {
                               HttpServletResponse response,
                               Object handler) throws Exception {
         String header = request.getHeader("Authorization");
-        if (header != null && header.startsWith("Basic ")) {
+        if (props.isEnabled() && header != null && header.startsWith("Basic ")) {
             String encoded = header.substring(6);
             try {
                 String decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);

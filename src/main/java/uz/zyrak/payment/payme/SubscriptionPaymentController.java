@@ -1,6 +1,7 @@
 package uz.zyrak.payment.payme;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +25,10 @@ public class SubscriptionPaymentController {
             @RequestParam String plan,
             @AuthenticationPrincipal AdminUserDetails principal) {
 
+        if (!props.isEnabled()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Online payments are not available"));
+        }
         if (principal.getTelegramId() == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Telegram account not linked"));
         }
