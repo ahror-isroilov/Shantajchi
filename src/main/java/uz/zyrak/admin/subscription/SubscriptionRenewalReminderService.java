@@ -37,6 +37,8 @@ public class SubscriptionRenewalReminderService {
     @Scheduled(cron = "0 0 10 * * *", zone = "Asia/Tashkent")
     @Transactional
     public void sendRenewalReminders() {
+        // The reminder exists to deliver a checkout link; without Payme there is nothing to send.
+        if (!payme.isEnabled()) return;
         OffsetDateTime now = OffsetDateTime.now();
         processBucket(3, now.plusHours(48), now.plusHours(72));
         processBucket(2, now.plusHours(24), now.plusHours(48));

@@ -34,24 +34,27 @@ public class PaymeProperties {
     private int receiptType;
     private String packageCode;
 
-    /**
-     * Fails startup on missing credentials. A blank active key would let any request with
-     * {@code Authorization: Basic base64("Paycom:")} pass {@link PaymeAuthInterceptor}.
-     */
     @PostConstruct
-    void validate() {
-        if (kassaId == null || kassaId.isBlank()) {
-            throw new IllegalStateException("[Payme] PAYME_KASSA_ID is not set");
-        }
-        String active = activeKey();
-        if (active == null || active.isBlank()) {
-            throw new IllegalStateException("[Payme] " + (testMode ? "PAYME_TEST_KEY" : "PAYME_KEY")
-                    + " is not set (PAYME_TEST_MODE=" + testMode + ")");
-        }
+    void init() {
         if (checkoutUrl == null || checkoutUrl.isBlank()) {
             checkoutUrl = testMode ? TEST_CHECKOUT_URL : PROD_CHECKOUT_URL;
         }
-        log.info("[Payme] {} mode, checkout URL {}", testMode ? "TEST" : "PRODUCTION", checkoutUrl);
+        if (isEnabled()) {
+            log.info("[Payme] {} mode, checkout URL {}", testMode ? "TEST" : "PRODUCTION", checkoutUrl);
+        } else {
+            log.warn("[Payme] Disabled: PAYME_KASSA_ID or {} is not set",
+                    testMode ? "PAYME_TEST_KEY" : "PAYME_KEY");
+        }
+    }
+
+    /**
+     * Payme is on only when the kassa ID and the key for the active mode are both set.
+     * When off, {@link PaymeAuthInterceptor} rejects every request: a blank key would otherwise
+     * accept {@code Authorization: Basic base64("Paycom:")}.
+     */
+    public boolean isEnabled() {
+        String active = activeKey();
+        return kassaId != null && !kassaId.isBlank() && active != null && !active.isBlank();
     }
 
     public String activeKey() {
